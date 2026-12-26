@@ -1,7 +1,7 @@
 import type { Env, PublicUser, UserRow, VaultInfo } from './types'
 import { decryptSecret, encryptSecret, randomId } from './crypto'
 
-const SESSION_COOKIE = 'kyoketti_session'
+const SESSION_COOKIE = 'kairos_session'
 const SESSION_DAYS = 30
 const SCOPES = [
   'openid',
@@ -36,7 +36,7 @@ export function clearSessionCookie(): string {
 
 export function readSessionId(request: Request): string | null {
   const cookie = request.headers.get('Cookie') ?? ''
-  const match = cookie.match(/(?:^|;\s*)kyoketti_session=([^;]+)/)
+  const match = cookie.match(/(?:^|;\s*)kairos_session=([^;]+)/)
   return match?.[1] ? decodeURIComponent(match[1]) : null
 }
 

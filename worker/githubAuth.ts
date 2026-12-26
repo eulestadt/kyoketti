@@ -66,7 +66,7 @@ export async function fetchGithubProfile(accessToken: string): Promise<{
     headers: {
       Authorization: `Bearer ${accessToken}`,
       Accept: 'application/vnd.github+json',
-      'User-Agent': 'Kyoketti',
+      'User-Agent': 'Kairos',
       'X-GitHub-Api-Version': '2022-11-28',
     },
   })
@@ -84,7 +84,7 @@ export async function fetchGithubProfile(accessToken: string): Promise<{
       headers: {
         Authorization: `Bearer ${accessToken}`,
         Accept: 'application/vnd.github+json',
-        'User-Agent': 'Kyoketti',
+        'User-Agent': 'Kairos',
         'X-GitHub-Api-Version': '2022-11-28',
       },
     })
@@ -155,7 +155,7 @@ export async function getGithubAccessToken(
     headers: {
       Authorization: `Bearer ${accessToken}`,
       Accept: 'application/vnd.github+json',
-      'User-Agent': 'Kyoketti',
+      'User-Agent': 'Kairos',
       'X-GitHub-Api-Version': '2022-11-28',
     },
   })

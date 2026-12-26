@@ -1,7 +1,7 @@
-/* Kyoketti app-shell service worker.
+/* Kairos app-shell service worker.
  * Same-origin static files are cached; /api/* is never cached. */
 
-const CACHE = 'kyoketti-shell-v1'
+const CACHE = 'kairos-shell-v1'
 const PRECACHE = ['/', '/index.html', '/manifest.json', '/favicon.svg', '/logo.svg', '/icons.svg']
 
 self.addEventListener('install', (event) => {

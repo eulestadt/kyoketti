@@ -7,7 +7,7 @@
   "workers_dev": true,
   "routes": [
     {
-      "pattern": "kyoketti.phoenix.boston",
+      "pattern": "kairos.phoenix.boston",
       "custom_domain": true
     }
   ],

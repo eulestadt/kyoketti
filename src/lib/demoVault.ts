@@ -26,12 +26,12 @@ const STARTER: DemoFile[] = [
     parentId: 'demo-root',
     modifiedTime: new Date().toISOString(),
     content: `---
-tags: [welcome, kyoketti]
+tags: [welcome, kairos]
 ---
 
-# Welcome to Kyoketti
+# Welcome to Kairos
 
-This is a local demo vault. Link Google Drive from settings when you're ready to sync real notes.
+This is a local demo vault. Connect GitHub or a local folder when you're ready to sync real notes.
 
 ## Try these
 
@@ -74,7 +74,7 @@ area: product
 
 # Projects
 
-- Build Kyoketti
+- Build Kairos
 - Keep notes in Drive
 - See also [[Welcome]]
 - Open [[Vault Overview.base]] for a Bases table of notes
@@ -129,7 +129,7 @@ views:
     modifiedTime: new Date().toISOString(),
     content: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 160">
   <rect width="280" height="160" rx="16" fill="#5a8f6a"/>
-  <text x="140" y="92" text-anchor="middle" fill="#fff" font-size="28" font-family="Georgia, serif">Kyoketti</text>
+  <text x="140" y="92" text-anchor="middle" fill="#fff" font-size="26" font-family="Georgia, serif">Kairos</text>
 </svg>
 `,
   },

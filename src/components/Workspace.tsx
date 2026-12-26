@@ -17,6 +17,7 @@ import {
   Minimize2,
   Terminal,
   LayoutDashboard,
+  Plus,
 } from 'lucide-react'
 import { useApp } from '../hooks/useApp'
 import { useTheme } from '../hooks/useTheme'
@@ -29,6 +30,7 @@ import { TabBar } from './tabs/TabBar'
 import { RightSidebar } from './panels/RightSidebar'
 import { QuickSwitcher } from './search/QuickSwitcher'
 import { CommandPalette } from './search/CommandPalette'
+import { ensureMarkdownFileName } from '../lib/noteNames'
 import { isBaseFileName } from '../lib/bases'
 import { isCanvasFileName } from '../lib/canvas'
 import { isImageFileName } from '../lib/media'
@@ -539,6 +541,18 @@ export function Workspace() {
                   />
                 )}
                 <div className="view-modes">
+                  <button
+                    className="new-note-btn"
+                    title="New note"
+                    disabled={!vault?.folderId}
+                    onClick={() => {
+                      if (!vault?.folderId) return
+                      void createNote(vault.folderId, ensureMarkdownFileName('Untitled'))
+                    }}
+                  >
+                    <Plus size={16} />
+                  </button>
+                  <span className="view-mode-sep" aria-hidden />
                   {!hideMarkdownModes && (
                     <>
                       <button

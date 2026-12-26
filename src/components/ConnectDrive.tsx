@@ -2,8 +2,11 @@ import { Folder, Loader2, Moon, Sun } from 'lucide-react'
 import { useApp } from '../hooks/useApp'
 import { useTheme } from '../hooks/useTheme'
 import { isLocalFolderSupported } from '../lib/localVault'
-import { KyokettiLogo } from './KyokettiLogo'
+import { KairosLogo } from './KairosLogo'
 import './ConnectDrive.css'
+
+/** Google Drive sign-in stays implemented; hide the button unless explicitly enabled. */
+const SHOW_GOOGLE_AUTH = import.meta.env.VITE_SHOW_GOOGLE_AUTH === '1'
 
 function GoogleMark() {
   return (
@@ -59,27 +62,29 @@ export function ConnectDrive() {
       </button>
       <main className="connect-panel">
         <div className="connect-brand">
-          <KyokettiLogo className="connect-logo" />
-          <h1>Kyoketti</h1>
+          <KairosLogo className="connect-logo" />
+          <h1>Kairos</h1>
         </div>
         <p className="connect-tagline">
-          Your Obsidian.md notes on the web — Google Drive, GitHub, or a local folder
+          Your notes on the web — GitHub or a local folder
           (including iCloud on Mac).
         </p>
 
         <div className="connect-auth">
-          <button
-            className="provider-btn"
-            onClick={() => void connect()}
-            disabled={connecting}
-            aria-label="Continue with Google"
-          >
-            {connecting ? <Loader2 className="spin" size={22} /> : <GoogleMark />}
-            <span className="provider-btn-label">
-              <span className="provider-btn-kicker">Continue with</span>
-              <span>Google</span>
-            </span>
-          </button>
+          {SHOW_GOOGLE_AUTH && (
+            <button
+              className="provider-btn"
+              onClick={() => void connect()}
+              disabled={connecting}
+              aria-label="Continue with Google"
+            >
+              {connecting ? <Loader2 className="spin" size={22} /> : <GoogleMark />}
+              <span className="provider-btn-label">
+                <span className="provider-btn-kicker">Continue with</span>
+                <span>Google</span>
+              </span>
+            </button>
+          )}
 
           <button
             className="provider-btn"
@@ -138,7 +143,7 @@ export function ConnectDrive() {
         )}
 
         <p className="connect-legal">
-          Kyoketti is an independent project and is not affiliated with Obsidian.
+          Kairos is an independent project and is not affiliated with Obsidian.
         </p>
 
         {error && <p className="connect-error">{error}</p>}

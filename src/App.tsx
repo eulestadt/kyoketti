@@ -11,7 +11,7 @@ function Root() {
   if (bootstrapping) {
     return (
       <div className="boot-screen">
-        <p>Loading Kyoketti…</p>
+        <p>Loading Kairos…</p>
       </div>
     )
   }

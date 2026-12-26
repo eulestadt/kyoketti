@@ -83,7 +83,7 @@ async function ghFetch<T>(
       ...(browser
         ? {}
         : {
-            'User-Agent': 'Kyoketti',
+            'User-Agent': 'Kairos',
             'X-GitHub-Api-Version': '2022-11-28',
           }),
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
@@ -163,7 +163,7 @@ const DEFAULT_GITIGNORE = `# App state (keep notes; skip local workspace noise)
 
 const WELCOME_NOTE = `# Welcome
 
-This is a GitHub-backed vault in Kyoketti.
+This is a GitHub-backed vault in Kairos.
 
 - Notes are markdown files in this private repository
 - Each save creates a Git commit
@@ -181,7 +181,7 @@ export async function createGithubVaultRepo(
     body: JSON.stringify({
       name,
       private: true,
-      description: 'Obsidian Vault (Kyoketti)',
+      description: 'Obsidian Vault (Kairos)',
       auto_init: false,
       has_issues: false,
       has_projects: false,
@@ -373,7 +373,7 @@ function rethrowWrite(err: unknown): never {
       /saml enforcement/i.test(msg)
     if (noPush) {
       throw new GithubError(
-        `GitHub refused to save: ${msg} Viewing can still work on public or cached files. Sign out and sign in with GitHub again, accept repository (repo) access, and pick a repo you can push to. If Kyoketti is installed as a GitHub App, set Contents to Read and write.`,
+        `GitHub refused to save: ${msg} Viewing can still work on public or cached files. Sign out and sign in with GitHub again, accept repository (repo) access, and pick a repo you can push to. If Kairos is installed as a GitHub App, set Contents to Read and write.`,
         err.status,
       )
     }
