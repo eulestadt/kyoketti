@@ -46,6 +46,8 @@ export type CreatedFile = {
 export type CreateFileOptions = {
   content?: string
   open?: boolean
+  /** Select the H1 / Untitled title after opening. Defaults to true for untitled notes. */
+  selectTitle?: boolean
 }
 
 export type ViewMode = 'source' | 'wysiwyg' | 'live' | 'reading'

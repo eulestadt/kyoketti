@@ -254,11 +254,12 @@ function outdentSelection() {
 }
 
 export function WysiwygEditor() {
-  const { editorContent, setEditorContent, openNoteByTitle, openFile, index, activeFileId } = useApp()
+  const { editorContent, setEditorContent, openNoteByTitle, openFile, index, activeFileId, titleSelectRequest } = useApp()
   const surfaceRef = useRef<HTMLDivElement>(null)
   const lastFileId = useRef<string | null>(null)
   const lastSerialized = useRef(editorContent)
   const applyingExternal = useRef(false)
+  const handledTitleSelect = useRef<number | null>(null)
   const applyCmdRef = useRef<(cmd: EditorCommand) => boolean>(() => false)
   const [toolbarVisible, setToolbarVisible] = useState(loadToolbarVisible)
   const [tableMenu, setTableMenu] = useState<{
@@ -320,6 +321,22 @@ export function WysiwygEditor() {
     lastSerialized.current = editorContent
     applyingExternal.current = false
   }, [activeFileId, editorContent, index])
+
+  useEffect(() => {
+    if (!titleSelectRequest || titleSelectRequest.id !== activeFileId) return
+    if (handledTitleSelect.current === titleSelectRequest.n) return
+    const el = surfaceRef.current
+    if (!el) return
+    const h1 = el.querySelector('h1')
+    if (!h1) return
+    handledTitleSelect.current = titleSelectRequest.n
+    const range = document.createRange()
+    range.selectNodeContents(h1)
+    const sel = window.getSelection()
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+    el.focus()
+  }, [titleSelectRequest, activeFileId, editorContent])
 
   useEffect(() => {
     return subscribeEditor((cmd) => applyCmdRef.current(cmd))
@@ -635,6 +652,17 @@ export function WysiwygEditor() {
     }
     if (cmd.type === 'format') {
       applyEditorFormat(cmd.kind)
+      return true
+    }
+    if (cmd.type === 'select-title') {
+      const h1 = surface.querySelector('h1')
+      if (h1) {
+        const range = document.createRange()
+        range.selectNodeContents(h1)
+        const sel = window.getSelection()
+        sel?.removeAllRanges()
+        sel?.addRange(range)
+      }
       return true
     }
     return false

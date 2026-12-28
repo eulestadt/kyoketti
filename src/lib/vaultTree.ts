@@ -53,7 +53,7 @@ export function uniqueAvailableName(name: string, existing: string[]): string {
   const match = name.match(/^(.*?)(\.(md|markdown|base|canvas|png|jpe?g|gif|webp|svg|bmp|ico|avif))?$/i)
   const stem = match?.[1] || name
   const ext = match?.[2] ?? ''
-  let n = 2
+  let n = 1
   let candidate = `${stem} ${n}${ext}`
   while (taken.has(candidate.toLowerCase())) {
     n += 1

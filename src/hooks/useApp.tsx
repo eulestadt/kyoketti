@@ -191,6 +191,7 @@ type AppState = {
   searchQuery: string
   localGraph: boolean
   revealRequest: { id: string; n: number } | null
+  titleSelectRequest: { id: string; n: number } | null
   treeExpandRequest: { mode: 'expand' | 'collapse'; n: number } | null
   offline: boolean
   pendingCount: number
@@ -298,6 +299,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [searchQuery, setSearchQuery] = useState('')
   const [localGraph, setLocalGraph] = useState(false)
   const [revealRequest, setRevealRequest] = useState<{ id: string; n: number } | null>(null)
+  const [titleSelectRequest, setTitleSelectRequest] = useState<{ id: string; n: number } | null>(null)
   const [treeExpandRequest, setTreeExpandRequest] = useState<{ mode: 'expand' | 'collapse'; n: number } | null>(null)
   const [offline, setOffline] = useState(() => browserOffline())
   const [pendingCount, setPendingCount] = useState(0)
@@ -975,6 +977,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           }
         }
         setActiveFileId(fileId)
+        editorContentRef.current = content
         setEditorContentState(content)
         setSaveStatus('saved')
         setTabs((prev) => {
@@ -1256,6 +1259,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const setEditorContent = useCallback(
     (content: string) => {
+      editorContentRef.current = content
       setEditorContentState(content)
       setSaveStatus('unsaved')
       setTabs((prev) =>
@@ -1282,6 +1286,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       kind: 'note' | 'base' | 'canvas',
       options?: CreateFileOptions,
     ): Promise<CreatedFile> => {
+      const parent = findVaultNode(treeRef.current, parentId) ?? treeRef.current
+      const uniqueName = uniqueAvailableName(fileName, childNames(parent))
+      const vaultId = vaultRef.current?.folderId ?? parentId
+      const path = pathForNewChild(treeRef.current, vaultId, parentId, uniqueName)
       const github = !demoRef.current && !localRef.current && sessionRef.current?.provider === 'github'
       const mimeType =
         kind === 'base'
@@ -1289,60 +1297,91 @@ export function AppProvider({ children }: { children: ReactNode }) {
           : kind === 'canvas'
             ? 'application/x-obsidian-canvas'
             : 'text/markdown'
-      let file: DriveFile
-      try {
-        file = demoRef.current
-          ? demoCreateNote(parentId, fileName, content)
-          : localRef.current
-            ? await localCreateNote(parentId, fileName, content)
-            : github
-              ? await githubCreateNote(
-                  await ensureDriveToken(),
-                  vaultRef.current!.folderId,
-                  parentId,
-                  fileName,
-                  content,
-                )
-              : kind === 'note'
-                ? await createMarkdownFile(await ensureDriveToken(), parentId, fileName, content)
-                : await createTextFile(await ensureDriveToken(), parentId, fileName, content, mimeType)
-      } catch (err) {
-        if (!shouldQueueOffline(err)) throw err
-        const vaultId = vaultRef.current?.folderId ?? parentId
-        const path = pathForNewChild(treeRef.current, vaultId, parentId, fileName)
-        const id = github
-          ? githubPathId(vaultId, path)
-          : localRef.current
-            ? ensureLocalPathId(path)
+      const id = demoRef.current
+        ? `demo-${crypto.randomUUID()}`
+        : localRef.current
+          ? ensureLocalPathId(path)
+          : github
+            ? githubPathId(vaultId, path)
             : newPendingId()
-        await queueOp({ type: 'create', tempId: id, parentId, name: fileName, content, kind })
-        const created = applyLocalTextFile(id, parentId, fileName, content)
-        if (options?.open !== false) await openFile(created.id, { name: created.name, path: created.path })
-        return created
+
+      const created = applyLocalTextFile(id, parentId, uniqueName, content)
+      if (isMarkdownNoteName(uniqueName)) {
+        headingFollowStem.current.set(id, noteTitleFromFileName(uniqueName))
       }
-      const resolvedName = file.name || fileName
-      const pathHint =
-        github && file.id.includes(':')
-          ? file.id.slice(file.id.indexOf(':') + 1)
-          : pathForNewChild(treeRef.current, vaultRef.current?.folderId ?? parentId, parentId, resolvedName)
-      contentCache.current.set(file.id, content)
-      const nextIndex = upsertNote(
-        indexRef.current,
-        noteFromFile({ ...file, name: resolvedName }, pathHint, content),
-      )
-      indexRef.current = nextIndex
-      setIndex(nextIndex)
-      schedulePersist()
-      if (options?.open !== false) await openFile(file.id, { name: resolvedName, path: pathHint })
-      if (!offlineRef.current) void refreshVault()
-      return { id: file.id, name: resolvedName, path: pathHint }
+
+      if (options?.open !== false) {
+        await openFile(created.id, { name: created.name, path: created.path })
+        if (options?.selectTitle !== false && kind === 'note' && isUntitledNoteName(uniqueName)) {
+          setTitleSelectRequest((prev) => ({ id: created.id, n: (prev?.n ?? 0) + 1 }))
+        }
+      }
+
+      const latestContent = (fileId: string) =>
+        (activeFileIdRef.current === fileId ? editorContentRef.current : null) ??
+        contentCache.current.get(fileId) ??
+        content
+
+      void (async () => {
+        let liveId = id
+        try {
+          if (demoRef.current) {
+            demoCreateNote(parentId, uniqueName, latestContent(liveId), liveId)
+            schedulePersist()
+            return
+          }
+          if (localRef.current) {
+            const file = await localCreateNote(parentId, uniqueName, latestContent(liveId))
+            if (file.id !== liveId) {
+              remapLocalId(liveId, file.id)
+              liveId = file.id
+            }
+            const after = latestContent(liveId)
+            if (after !== content) await localWrite(liveId, after)
+            schedulePersist()
+            return
+          }
+          const accessToken = await ensureDriveToken()
+          const body = latestContent(liveId)
+          const file = github
+            ? await githubCreateNote(accessToken, vaultRef.current!.folderId, parentId, uniqueName, body)
+            : kind === 'note'
+              ? await createMarkdownFile(accessToken, parentId, uniqueName, body)
+              : await createTextFile(accessToken, parentId, uniqueName, body, mimeType)
+          if (file.id !== liveId) {
+            remapLocalId(liveId, file.id)
+            liveId = file.id
+          }
+          const after = latestContent(liveId)
+          if (after !== body) {
+            if (github) await githubWrite(accessToken, vaultRef.current!.folderId, liveId, after)
+            else await updateTextFile(accessToken, liveId, after)
+          }
+          schedulePersist()
+        } catch (err) {
+          if (!shouldQueueOffline(err)) {
+            setError(err instanceof Error ? err.message : 'Failed to create file')
+          }
+          await queueOp({
+            type: 'create',
+            tempId: liveId,
+            parentId,
+            name: uniqueName,
+            content: latestContent(liveId),
+            kind,
+          })
+        }
+      })()
+
+      return created
     },
-    [applyLocalTextFile, ensureDriveToken, openFile, queueOp, refreshVault, schedulePersist],
+    [applyLocalTextFile, ensureDriveToken, openFile, queueOp, remapLocalId, schedulePersist],
   )
 
   const createNote = useCallback(
     async (parentId: string, name: string, options?: CreateFileOptions): Promise<CreatedFile> => {
-      const fileName = ensureMarkdownFileName(name)
+      const parent = findVaultNode(treeRef.current, parentId) ?? treeRef.current
+      const fileName = uniqueAvailableName(ensureMarkdownFileName(name), childNames(parent))
       const content = options?.content ?? seedNoteContent(fileName)
       return createVaultTextFile(parentId, fileName, content, 'note', options)
     },
@@ -1405,7 +1444,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setIndex(nextIndex)
       }
       if (activeFileIdRef.current === fileId) {
-        setEditorContentState(content)
         setTabs((prev) => prev.map((t) => (t.id === fileId ? { ...t, dirty: false } : t)))
         setSaveStatus(offlineRef.current ? 'pending' : 'saved')
       }
@@ -1609,17 +1647,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
         name,
       }
 
-      let selfContent = existing?.content ?? ''
+      const isActive = activeFileIdRef.current === id
+      let selfContent =
+        (isActive ? editorContentRef.current : null) ??
+        contentCache.current.get(id) ??
+        existing?.content ??
+        ''
       if (
         existing &&
         oldRef &&
-        !headingSyncInFlight.current &&
         isMarkdownNoteName(oldRef.name) &&
         isMarkdownNoteName(name)
       ) {
-        const heading = firstMarkdownH1(existing.content)
-        if (heading && heading.toLowerCase() === oldRef.title.toLowerCase()) {
-          selfContent = replaceFirstMarkdownH1(existing.content, newRef.title)
+        const heading = firstMarkdownH1(selfContent)
+        if (heading && heading.toLowerCase() === oldRef.title.toLowerCase() && oldRef.title !== newRef.title) {
+          selfContent = replaceFirstMarkdownH1(selfContent, newRef.title)
         }
       }
       if (oldRef && selfContent) {
@@ -1672,6 +1714,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return { ...t, id: liveId, name, path: nextPath }
         }),
       )
+      const stillActive = activeFileIdRef.current === id || activeFileIdRef.current === liveId
+      const liveNow = stillActive ? editorContentRef.current : selfContent
+      let toPersist = selfContent
+      if (stillActive && oldRef && isMarkdownNoteName(oldRef.name) && isMarkdownNoteName(name)) {
+        const liveHeading = firstMarkdownH1(liveNow)
+        if (liveHeading && liveHeading.toLowerCase() === oldRef.title.toLowerCase() && oldRef.title !== newRef.title) {
+          toPersist = replaceFirstMarkdownH1(liveNow, newRef.title)
+          editorContentRef.current = toPersist
+          setEditorContentState(toPersist)
+        } else {
+          toPersist = liveNow
+        }
+      }
+      if (toPersist) contentCache.current.set(liveId, toPersist)
       setIndex((prev) => {
         const current = prev.notesById.get(liveId) ?? prev.notesById.get(id)
         if (!current) return prev
@@ -1681,27 +1737,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
           name,
           title: newRef.title,
           path: nextPath,
-          content: selfContent || current.content,
+          content: toPersist || current.content,
         })
       })
-      if (existing && selfContent && selfContent !== existing.content) {
-        contentCache.current.set(liveId, selfContent)
+      if (existing && toPersist && toPersist !== existing.content) {
         try {
-          await writeFileContent(liveId, selfContent)
+          await writeFileContent(liveId, toPersist)
         } catch {
           /* heading rewrite is best-effort */
         }
-      }
-      if ((activeFileIdRef.current === id || activeFileIdRef.current === liveId) && oldRef) {
-        setEditorContentState(selfContent || editorContentRef.current)
       }
       if (activeFileIdRef.current === id && liveId !== id) {
         setActiveFileId(liveId)
       }
       schedulePersist()
-      if (!offlineRef.current) await refreshVault()
     },
-    [refreshVault, ensureDriveToken, writeFileContent, queueOp, remapLocalId, schedulePersist],
+    [ensureDriveToken, writeFileContent, queueOp, remapLocalId, schedulePersist],
   )
   renameNodeRef.current = renameNode
 
@@ -1808,15 +1859,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [refreshVault, ensureDriveToken, writeFileContent, queueOp, remapLocalId, schedulePersist],
   )
-
-  useEffect(() => {
-    if (!activeFileId) return
-    const name =
-      findVaultNode(tree, activeFileId)?.name ?? index.notesById.get(activeFileId)?.name
-    if (name && isUntitledNoteName(name)) {
-      void syncFilenameFromHeading(activeFileId)
-    }
-  }, [activeFileId, index, syncFilenameFromHeading, tree])
 
   const deleteNode = useCallback(
     async (id: string) => {
@@ -2039,6 +2081,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       searchQuery,
       localGraph,
       revealRequest,
+      titleSelectRequest,
       treeExpandRequest,
       offline,
       pendingCount,
@@ -2111,6 +2154,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       searchQuery,
       localGraph,
       revealRequest,
+      titleSelectRequest,
       treeExpandRequest,
       offline,
       pendingCount,

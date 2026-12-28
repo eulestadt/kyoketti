@@ -24,6 +24,7 @@ export type EditorCommand =
   | { type: 'format'; kind: EditorFormat }
   | { type: 'focus' }
   | { type: 'open-search' }
+  | { type: 'select-title' }
 
 type Listener = (cmd: EditorCommand) => boolean
 

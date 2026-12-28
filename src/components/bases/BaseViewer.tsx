@@ -162,9 +162,7 @@ export function BaseViewer({
   async function onNewNote() {
     const parentId = vault?.folderId
     if (!parentId) return
-    const name = window.prompt('New note name', 'Untitled')
-    if (!name?.trim()) return
-    await createNote(parentId, name.trim())
+    await createNote(parentId, 'Untitled')
   }
 
   function copyResults() {

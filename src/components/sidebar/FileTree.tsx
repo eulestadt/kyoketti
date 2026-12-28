@@ -13,7 +13,7 @@ import {
   Image,
 } from 'lucide-react'
 import { useApp } from '../../hooks/useApp'
-import { displayNoteName, ensureMarkdownFileName } from '../../lib/noteNames'
+import { displayNoteName } from '../../lib/noteNames'
 import { ensureBaseFileName, isBaseFileName } from '../../lib/bases'
 import { ensureCanvasFileName, isCanvasFileName } from '../../lib/canvas'
 import { isImageFileName } from '../../lib/media'
@@ -96,9 +96,7 @@ export function FileTree() {
   }
 
   async function onCreateNote(parentId: string) {
-    const name = window.prompt('New note name', 'Untitled')
-    if (!name?.trim()) return
-    await createNote(parentId, ensureMarkdownFileName(name))
+    await createNote(parentId, 'Untitled')
   }
 
   async function onCreateBase(parentId: string) {

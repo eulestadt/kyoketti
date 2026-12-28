@@ -27,6 +27,19 @@ export function applyCmCommand(view: EditorView, cmd: EditorCommand): boolean {
     applyCmFormat(view, cmd.kind)
     return true
   }
+  if (cmd.type === 'select-title') {
+    const text = view.state.doc.toString()
+    const match = text.match(/^#(?!#)\s+(.*)$/m)
+    if (!match || match.index == null || !match[1]) {
+      view.focus()
+      return true
+    }
+    const prefix = match[0].length - match[1].length
+    const from = match.index + prefix
+    view.dispatch({ selection: { anchor: from, head: from + match[1].length } })
+    view.focus()
+    return true
+  }
   return false
 }
 

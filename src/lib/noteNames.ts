@@ -71,6 +71,16 @@ function stripHeadingMarkup(text: string): string {
     .trim()
 }
 
+function bodyStartOffset(raw: string): number {
+  if (!raw.startsWith('---\n') && !raw.startsWith('---\r\n')) return 0
+  const end = raw.indexOf('\n---', 3)
+  if (end === -1) return 0
+  let start = end + 4
+  if (raw[start] === '\r') start += 1
+  if (raw[start] === '\n') start += 1
+  return start
+}
+
 /** First ATX `# heading` in the note body (after YAML frontmatter). */
 export function firstMarkdownH1(content: string): string | null {
   for (const line of bodyAfterFrontmatter(content).split(/\r?\n/)) {
@@ -80,6 +90,19 @@ export function firstMarkdownH1(content: string): string | null {
     if (text) return text
   }
   return null
+}
+
+/** Document offsets of the first H1’s visible text, for selecting Untitled on a new note. */
+export function firstMarkdownH1Range(content: string): { from: number; to: number } | null {
+  const start = bodyStartOffset(content)
+  const body = content.slice(start)
+  const match = body.match(/^#(?!#)\s+(.*)$/m)
+  if (!match || match.index == null) return null
+  const title = match[1] ?? ''
+  if (!title) return null
+  const prefix = match[0].length - title.length
+  const from = start + match.index + prefix
+  return { from, to: from + title.length }
 }
 
 export function replaceFirstMarkdownH1(content: string, heading: string): string {

@@ -4,6 +4,7 @@ import { search } from '@codemirror/search'
 import { EditorView } from '@codemirror/view'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { useEffect, useMemo, useRef } from 'react'
+import { firstMarkdownH1Range } from '../../lib/noteNames'
 import { useApp } from '../../hooks/useApp'
 import { useTheme } from '../../hooks/useTheme'
 import { isBaseFileName } from '../../lib/bases'
@@ -35,11 +36,21 @@ function SourceEditor({
   theme: 'light' | typeof oneDark
   lineNumbers: boolean
 }) {
+  const { activeFileId, titleSelectRequest } = useApp()
   const viewRef = useRef<EditorView | null>(null)
+  const handledTitleSelect = useRef<number | null>(null)
   const extensions = useMemo(
     () => [markdown({ base: markdownLanguage }), EditorView.lineWrapping, editorChrome, search()],
     [],
   )
+
+  function selectTitleInView(view: EditorView, token: number) {
+    if (handledTitleSelect.current === token) return
+    const range = firstMarkdownH1Range(view.state.doc.toString())
+    handledTitleSelect.current = token
+    if (range) view.dispatch({ selection: { anchor: range.from, head: range.to } })
+    view.focus()
+  }
 
   useEffect(() => {
     return subscribeEditor((cmd) => {
@@ -48,6 +59,13 @@ function SourceEditor({
       return applyCmCommand(view, cmd)
     })
   }, [])
+
+  useEffect(() => {
+    if (!titleSelectRequest || titleSelectRequest.id !== activeFileId) return
+    const view = viewRef.current
+    if (!view) return
+    selectTitleInView(view, titleSelectRequest.n)
+  }, [titleSelectRequest, activeFileId, value])
 
   return (
     <CodeMirror
@@ -59,6 +77,9 @@ function SourceEditor({
       onChange={onChange}
       onCreateEditor={(view) => {
         viewRef.current = view
+        if (titleSelectRequest && titleSelectRequest.id === activeFileId) {
+          selectTitleInView(view, titleSelectRequest.n)
+        }
       }}
       basicSetup={{
         lineNumbers,

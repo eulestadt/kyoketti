@@ -296,8 +296,13 @@ export function demoWrite(id: string, content: string) {
   saveFiles(next)
 }
 
-export function demoCreateNote(parentId: string, name: string, content: string): DriveFile {
-  const id = `demo-${crypto.randomUUID()}`
+export function demoCreateNote(
+  parentId: string,
+  name: string,
+  content: string,
+  existingId?: string,
+): DriveFile {
+  const id = existingId ?? `demo-${crypto.randomUUID()}`
   const fileName = /\.base$/i.test(name) || /\.canvas$/i.test(name)
     ? name
     : name.endsWith('.md')
@@ -309,14 +314,17 @@ export function demoCreateNote(parentId: string, name: string, content: string):
       ? 'application/x-obsidian-canvas'
       : 'text/markdown'
   const files = loadFiles()
-  files.push({
+  const idx = files.findIndex((f) => f.id === id)
+  const record = {
     id,
     name: fileName,
     mimeType,
     parentId,
     content,
     modifiedTime: new Date().toISOString(),
-  })
+  }
+  if (idx >= 0) files[idx] = record
+  else files.push(record)
   saveFiles(files)
   return { id, name: fileName, mimeType, parents: [parentId] }
 }
