@@ -15,11 +15,14 @@ A web markdown vault at [kairos.phoenix.boston](https://kairos.phoenix.boston) w
 
 ## Setup
 
-1. Create a GitHub OAuth App and/or a Google Cloud project (for Drive)
+1. Create or edit a GitHub OAuth App at [Developer settings → OAuth apps](https://github.com/settings/developers):
+   - Homepage URL: `https://kairos.phoenix.boston`
+   - Authorization callback URL: `https://kairos.phoenix.boston/api/auth/github/callback`
+   - You can add extra callback URLs (for example the old hostname) — GitHub allows up to 10
 2. Configure Worker secrets (never commit these):
    - `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`
    - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
-   - `SESSION_SECRET`, optional `APP_ORIGIN`
+   - `SESSION_SECRET`, `APP_ORIGIN=https://kairos.phoenix.boston`
 3. Copy `.env.example` to `.env` for any local Vite vars
 4. Install and run:
 
