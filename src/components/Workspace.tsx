@@ -45,12 +45,28 @@ import {
 import { insertSnippet, openEditorSearch } from '../lib/editorBridge'
 import { parseYamlFrontmatter } from '../lib/bases/frontmatter'
 import { loadBookmarks } from '../lib/bookmarks'
-import type { OpenTab } from '../types'
+import type { LeftPanel, OpenTab } from '../types'
 import './Workspace.css'
 
 const PURE_KEY = 'kyoketti.pureMode'
 const LEFT_COLLAPSED_KEY = 'kyoketti.leftCollapsed'
 const RIBBON_HIDDEN_KEY = 'kyoketti.ribbonHidden'
+/** Matches the CSS breakpoint that hides the left sidebar. */
+const NAV_BREAKPOINT_PX = 800
+
+function useNarrowLayout(): boolean {
+  const [narrow, setNarrow] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia(`(max-width: ${NAV_BREAKPOINT_PX}px)`).matches,
+  )
+  useEffect(() => {
+    const mq = window.matchMedia(`(max-width: ${NAV_BREAKPOINT_PX}px)`)
+    const onChange = () => setNarrow(mq.matches)
+    onChange()
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+  return narrow
+}
 
 function loadFlag(key: string, onValue = '1'): boolean {
   try {
@@ -121,6 +137,7 @@ export function Workspace() {
     localPermissionNeeded,
     syncPending,
     grantLocalAccess,
+    revealRequest,
   } = useApp()
 
   const { theme, setTheme, toggleTheme } = useTheme()
@@ -131,6 +148,9 @@ export function Workspace() {
   const [pureMode, setPureMode] = useState(() => loadFlag(PURE_KEY))
   const [leftCollapsed, setLeftCollapsedState] = useState(() => loadFlag(LEFT_COLLAPSED_KEY))
   const [ribbonHidden, setRibbonHiddenState] = useState(() => loadFlag(RIBBON_HIDDEN_KEY))
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const narrow = useNarrowLayout()
+  const prevActiveFileId = useRef(activeFileId)
   const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement))
   const activeTabRef = useRef<HTMLDivElement>(null)
   const tabsRef = useRef<HTMLDivElement>(null)
@@ -155,6 +175,42 @@ export function Workspace() {
   useEffect(() => {
     activeTabRef.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   }, [activeFileId])
+
+  useEffect(() => {
+    if (!narrow) {
+      setMobileNavOpen(false)
+      return
+    }
+    if (activeFileId && activeFileId !== prevActiveFileId.current) {
+      setMobileNavOpen(false)
+    }
+    prevActiveFileId.current = activeFileId
+  }, [activeFileId, narrow])
+
+  useEffect(() => {
+    if (narrow && revealRequest) setMobileNavOpen(true)
+  }, [narrow, revealRequest])
+
+  const showNavPanel = useCallback(
+    (panel: LeftPanel) => {
+      setLeftPanel(panel)
+      if (panel === 'graph') {
+        setMobileNavOpen(false)
+        return
+      }
+      if (narrow) setMobileNavOpen(true)
+      else setLeftCollapsed(false)
+    },
+    [narrow, setLeftPanel, setLeftCollapsed],
+  )
+
+  function onRibbonNav(panel: Exclude<LeftPanel, 'graph'>) {
+    if (narrow && mobileNavOpen && leftPanel === panel) {
+      setMobileNavOpen(false)
+      return
+    }
+    showNavPanel(panel)
+  }
 
   useEffect(() => {
     const el = tabsRef.current
@@ -250,7 +306,7 @@ export function Workspace() {
         writeFileContent,
         setEditorContent,
         setViewMode,
-        setLeftPanel,
+        setLeftPanel: showNavPanel,
         setRightPanel,
         setSearchQuery,
         setLocalGraph,
@@ -306,7 +362,7 @@ export function Workspace() {
       writeFileContent,
       setEditorContent,
       setViewMode,
-      setLeftPanel,
+      showNavPanel,
       setRightPanel,
       setSearchQuery,
       setLocalGraph,
@@ -395,47 +451,41 @@ export function Workspace() {
   const bookmarkItems = picker === 'bookmarks'
     ? loadBookmarks().map((b) => ({ id: b.id, title: b.name, path: b.path }))
     : undefined
+  const fullNav = Boolean(narrow && mobileNavOpen && leftPanel !== 'graph' && !pureMode)
+  const ribbonNavActive = (panel: LeftPanel) =>
+    leftPanel === panel && (!narrow || panel === 'graph' || mobileNavOpen)
 
   return (
     <div
-      className={`workspace ${leftPanel === 'graph' ? 'graph-mode' : ''} ${pureMode ? 'pure-mode' : ''} ${pureMode && isFullscreen ? 'pure-fullscreen' : ''} ${leftCollapsed ? 'left-collapsed' : ''} ${ribbonHidden ? 'ribbon-hidden' : ''}`}
+      className={`workspace ${leftPanel === 'graph' ? 'graph-mode' : ''} ${fullNav ? 'full-nav-mode' : ''} ${pureMode ? 'pure-mode' : ''} ${pureMode && isFullscreen ? 'pure-fullscreen' : ''} ${leftCollapsed ? 'left-collapsed' : ''} ${ribbonHidden ? 'ribbon-hidden' : ''}`}
     >
       {!pureMode && !ribbonHidden && (
         <nav className="ribbon" aria-label="Primary">
           <button
-            className={leftPanel === 'files' ? 'active' : ''}
+            className={ribbonNavActive('files') ? 'active' : ''}
             title="Files"
-            onClick={() => {
-              setLeftCollapsed(false)
-              setLeftPanel('files')
-            }}
+            onClick={() => onRibbonNav('files')}
           >
             <Files size={18} />
           </button>
           <button
-            className={leftPanel === 'search' ? 'active' : ''}
+            className={ribbonNavActive('search') ? 'active' : ''}
             title="Search"
-            onClick={() => {
-              setLeftCollapsed(false)
-              setLeftPanel('search')
-            }}
+            onClick={() => onRibbonNav('search')}
           >
             <Search size={18} />
           </button>
           <button
-            className={leftPanel === 'canvas' ? 'active' : ''}
+            className={ribbonNavActive('canvas') ? 'active' : ''}
             title="Canvas"
-            onClick={() => {
-              setLeftCollapsed(false)
-              setLeftPanel('canvas')
-            }}
+            onClick={() => onRibbonNav('canvas')}
           >
             <LayoutDashboard size={18} />
           </button>
           <button
-            className={leftPanel === 'graph' ? 'active' : ''}
+            className={ribbonNavActive('graph') ? 'active' : ''}
             title="Graph view"
-            onClick={() => setLeftPanel('graph')}
+            onClick={() => showNavPanel('graph')}
           >
             <Network size={18} />
           </button>
@@ -464,7 +514,7 @@ export function Workspace() {
         </nav>
       )}
 
-      {leftPanel !== 'graph' && !pureMode && (
+      {leftPanel !== 'graph' && !pureMode && !fullNav && (
         <aside className="left-sidebar">
           <div className="left-header">
             <div>
@@ -496,6 +546,33 @@ export function Workspace() {
       <main className="main-stage">
         {leftPanel === 'graph' && !pureMode ? (
           <GraphView />
+        ) : fullNav ? (
+          <div className="mobile-nav-stage">
+            <div className="left-header">
+              <div>
+                <strong>{vault?.folderName ?? 'Vault'}</strong>
+                <span>{session?.email}</span>
+              </div>
+              <button title="Refresh vault" onClick={() => void refreshVault()} disabled={loadingVault}>
+                <RefreshCw size={14} className={loadingVault ? 'spin' : ''} />
+              </button>
+            </div>
+            {localPermissionNeeded && (
+              <div className="offline-banner">
+                <span>Folder access is needed to save to disk.</span>
+                <button type="button" onClick={() => void grantLocalAccess()}>
+                  Allow access
+                </button>
+              </div>
+            )}
+            {leftPanel === 'files' ? (
+              <FileTree />
+            ) : leftPanel === 'canvas' ? (
+              <CanvasList />
+            ) : (
+              <GlobalSearch />
+            )}
+          </div>
         ) : (
           <>
             {!pureMode && (
