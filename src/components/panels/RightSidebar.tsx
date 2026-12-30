@@ -1,6 +1,8 @@
 import { useMemo } from 'react'
 import { useApp } from '../../hooks/useApp'
+import { parseYamlFrontmatter } from '../../lib/bases/frontmatter'
 import { buildOutline } from '../../lib/markdown'
+import { formatPropertyValue } from '../../lib/propertyValues'
 import { resolveNoteRef } from '../../lib/vaultIndex'
 import { compactItems, ContextMenu, useContextMenu } from '../ui/ContextMenu'
 import { noteMenuItems } from '../ui/noteMenu'
@@ -51,6 +53,27 @@ export function RightSidebar() {
       .map(([tag, ids]) => ({ tag, count: ids.length, ids }))
   }, [index.tags])
 
+  const fileProperties = useMemo(() => {
+    const { frontmatter } = parseYamlFrontmatter(editorContent)
+    return Object.entries(frontmatter)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, value]) => ({ key, value: formatPropertyValue(value) }))
+  }, [editorContent])
+
+  const vaultProperties = useMemo(() => {
+    const map = new Map<string, string[]>()
+    for (const note of index.notesById.values()) {
+      for (const key of Object.keys(note.frontmatter)) {
+        const ids = map.get(key) ?? []
+        ids.push(note.id)
+        map.set(key, ids)
+      }
+    }
+    return [...map.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([key, ids]) => ({ key, count: ids.length, ids }))
+  }, [index.notesById])
+
   if (!rightPanel) return null
 
   return (
@@ -67,6 +90,9 @@ export function RightSidebar() {
         </button>
         <button className={rightPanel === 'tags' ? 'active' : ''} onClick={() => setRightPanel('tags')}>
           Tags
+        </button>
+        <button className={rightPanel === 'properties' ? 'active' : ''} onClick={() => setRightPanel('properties')}>
+          Props
         </button>
       </div>
 
@@ -138,6 +164,38 @@ export function RightSidebar() {
                   }}
                 >
                   #{tag}
+                  <span>{count}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {rightPanel === 'properties' && (
+        <div className="right-body">
+          <h3>This file</h3>
+          {fileProperties.length === 0 && <p className="muted">No properties on this file.</p>}
+          <ul className="property-list">
+            {fileProperties.map(({ key, value }) => (
+              <li key={key}>
+                <strong>{key}</strong>
+                <span>{value}</span>
+              </li>
+            ))}
+          </ul>
+          <h3>All properties</h3>
+          {vaultProperties.length === 0 && <p className="muted">No properties in this vault.</p>}
+          <ul className="tag-list">
+            {vaultProperties.map(({ key, count, ids }) => (
+              <li key={key}>
+                <button
+                  onClick={() => {
+                    const first = ids[0]
+                    if (first) void openFile(first)
+                  }}
+                >
+                  {key}
                   <span>{count}</span>
                 </button>
               </li>

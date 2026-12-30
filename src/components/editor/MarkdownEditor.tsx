@@ -23,6 +23,7 @@ import { BaseViewer } from '../bases/BaseViewer'
 import { CanvasViewer } from '../canvas/CanvasViewer'
 import { WysiwygEditor } from './WysiwygEditor'
 import { MarkdownWithBases } from './MarkdownWithBases'
+import { PropertiesEditor } from './PropertiesEditor'
 import './MarkdownEditor.css'
 
 const editorChrome = EditorView.theme({
@@ -196,8 +197,8 @@ export function MarkdownEditor() {
     )
   }
 
-  if (viewMode === 'reading') {
-    return (
+  const noteBody =
+    viewMode === 'reading' ? (
       <div key={activeFileId} className="reading-scroll">
         <MarkdownWithBases
           content={editorContent}
@@ -207,15 +208,9 @@ export function MarkdownEditor() {
           }
         />
       </div>
-    )
-  }
-
-  if (viewMode === 'wysiwyg') {
-    return <WysiwygEditor key={activeFileId} />
-  }
-
-  if (viewMode === 'live') {
-    return (
+    ) : viewMode === 'wysiwyg' ? (
+      <WysiwygEditor key={activeFileId} />
+    ) : viewMode === 'live' ? (
       <div className="live-split">
         <div className="editor-pane">
           <SourceEditor
@@ -237,19 +232,23 @@ export function MarkdownEditor() {
           />
         </div>
       </div>
+    ) : (
+      <div className="editor-pane full">
+        <SourceEditor
+          key={activeFileId}
+          value={editorContent}
+          onChange={setEditorContent}
+          theme={editorTheme}
+          lineNumbers
+          editable={!noteFollow}
+        />
+      </div>
     )
-  }
 
   return (
-    <div className="editor-pane full">
-      <SourceEditor
-        key={activeFileId}
-        value={editorContent}
-        onChange={setEditorContent}
-        theme={editorTheme}
-        lineNumbers
-        editable={!noteFollow}
-      />
+    <div className="note-shell">
+      <PropertiesEditor readOnly={noteFollow || viewMode === 'reading'} />
+      <div className="note-shell-body">{noteBody}</div>
     </div>
   )
 }

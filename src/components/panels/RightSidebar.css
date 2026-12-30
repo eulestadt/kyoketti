@@ -14,7 +14,7 @@
 
 .right-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   border-bottom: 1px solid var(--border);
 }
 
@@ -46,6 +46,28 @@
   font-size: 0.82rem;
   color: var(--text-muted);
   font-weight: 600;
+}
+
+.right-body h3:not(:first-child) {
+  margin-top: 1.1rem;
+}
+
+.property-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  padding: 0.3rem 0.2rem;
+  font-size: 0.82rem;
+}
+
+.property-list strong {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.property-list span {
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .right-body ul {

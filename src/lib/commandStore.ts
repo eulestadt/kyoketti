@@ -59,6 +59,8 @@ export function formatHotkey(hotkey: string): string {
       if (part === 'ArrowRight') return '→'
       if (part === 'ArrowUp') return '↑'
       if (part === 'ArrowDown') return '↓'
+      if (part === 'Enter') return '↵'
+      if (part === '\\') return '\\'
       return part
     })
     .join(mac ? '' : '+')
@@ -69,12 +71,21 @@ const TYPING_ALLOWED = new Set([
   'Mod+O',
   'Mod+S',
   'Mod+N',
+  'Mod+Alt+N',
   'Mod+W',
   'Mod+,',
+  'Mod+;',
+  'Mod+\\',
+  'Mod+Shift+\\',
   'Mod+Shift+P',
   'Mod+Shift+F',
   'Mod+Shift+E',
   'Mod+Shift+T',
+  'Mod+E',
+  'Mod+B',
+  'Mod+I',
+  'Mod+F',
+  'Mod+Enter',
 ])
 
 export function hotkeyAllowedWhileTyping(hotkey: string): boolean {
@@ -93,7 +104,8 @@ export function hotkeyEventMatch(e: KeyboardEvent, hotkey: string): boolean {
   if (wantShift !== e.shiftKey) return false
   if (wantAlt !== e.altKey) return false
   if (key.startsWith('Arrow')) return e.key === key
-  if (key === 'Escape' || key === 'F2') return e.key === key
+  if (key === 'Escape' || key === 'F2' || key === 'Enter') return e.key === key
+  if (key === '\\') return e.key === '\\' || e.code === 'Backslash'
   if (key.length === 1) return e.key.toLowerCase() === key.toLowerCase()
   return e.key === key
 }

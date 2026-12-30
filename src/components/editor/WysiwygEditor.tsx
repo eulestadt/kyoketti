@@ -23,6 +23,12 @@ import {
 import { handleAltArrowWordNav } from '../../lib/wordNavigation'
 import { resolveNoteRef } from '../../lib/vaultIndex'
 import { subscribeEditor, type EditorCommand, type EditorFormat } from '../../lib/editorBridge'
+import { captureEditableRange, restoreEditableRange } from '../../lib/editorSelection'
+import {
+  loadWysiwygToolbarVisible,
+  toggleWysiwygToolbar,
+  WYSIWYG_TOOLBAR_EVENT,
+} from '../../lib/wysiwygToolbar'
 import { ContextMenu, useContextMenu } from '../ui/ContextMenu'
 import { previewMenuItems, type PreviewMenuTarget } from '../ui/previewMenu'
 import {
@@ -42,17 +48,6 @@ import {
   type TableAlign,
 } from '../../lib/tables'
 
-const TOOLBAR_KEY = 'kyoketti.wysiwygToolbar'
-
-function loadToolbarVisible(): boolean {
-  try {
-    const raw = localStorage.getItem(TOOLBAR_KEY)
-    if (raw === null) return true
-    return raw !== '0'
-  } catch {
-    return true
-  }
-}
 
 function runFormat(command: string, value?: string) {
   const next = command === 'formatBlock' && value && !value.startsWith('<') ? `<${value}>` : value
@@ -268,7 +263,8 @@ export function WysiwygEditor() {
   const applyingExternal = useRef(false)
   const handledTitleSelect = useRef<number | null>(null)
   const applyCmdRef = useRef<(cmd: EditorCommand) => boolean>(() => false)
-  const [toolbarVisible, setToolbarVisible] = useState(loadToolbarVisible)
+  const savedRangeRef = useRef<Range | null>(null)
+  const [toolbarVisible, setToolbarVisible] = useState(loadWysiwygToolbarVisible)
   const [tableMenu, setTableMenu] = useState<{
     x: number
     y: number
@@ -279,16 +275,20 @@ export function WysiwygEditor() {
   } | null>(null)
   const { menu: previewMenu, open: openPreviewMenu, close: closePreviewMenu } = useContextMenu<PreviewMenuTarget>()
 
+  function rememberSelection() {
+    const range = captureEditableRange(surfaceRef.current)
+    if (range) savedRangeRef.current = range
+  }
+
+  function focusSurface() {
+    const surface = surfaceRef.current
+    if (!surface) return
+    surface.focus({ preventScroll: true })
+    restoreEditableRange(surface, savedRangeRef.current)
+  }
+
   function toggleToolbar() {
-    setToolbarVisible((prev) => {
-      const next = !prev
-      try {
-        localStorage.setItem(TOOLBAR_KEY, next ? '1' : '0')
-      } catch {
-        /* ignore */
-      }
-      return next
-    })
+    setToolbarVisible(toggleWysiwygToolbar())
   }
 
   useEffect(() => {
@@ -357,6 +357,29 @@ export function WysiwygEditor() {
 
   useEffect(() => {
     return subscribeEditor((cmd) => applyCmdRef.current(cmd))
+  }, [])
+
+  useEffect(() => {
+    function syncToolbar() {
+      setToolbarVisible(loadWysiwygToolbarVisible())
+    }
+    window.addEventListener(WYSIWYG_TOOLBAR_EVENT, syncToolbar)
+    return () => window.removeEventListener(WYSIWYG_TOOLBAR_EVENT, syncToolbar)
+  }, [])
+
+  useEffect(() => {
+    function onSelectionChange() {
+      rememberSelection()
+    }
+    function onPointerDown() {
+      rememberSelection()
+    }
+    document.addEventListener('selectionchange', onSelectionChange)
+    window.addEventListener('pointerdown', onPointerDown, true)
+    return () => {
+      document.removeEventListener('selectionchange', onSelectionChange)
+      window.removeEventListener('pointerdown', onPointerDown, true)
+    }
   }, [])
 
   function syncFromDom() {
@@ -450,7 +473,7 @@ export function WysiwygEditor() {
   function insertTable() {
     const surface = surfaceRef.current
     if (!surface) return
-    surface.focus()
+    focusSurface()
     const table = createEmptyTableElement(2, 1)
     const selection = window.getSelection()
     if (selection && selection.rangeCount > 0 && surface.contains(selection.anchorNode)) {
@@ -528,7 +551,7 @@ export function WysiwygEditor() {
   function applyEditorFormat(kind: EditorFormat) {
     const surface = surfaceRef.current
     if (!surface) return
-    surface.focus()
+    focusSurface()
     if (kind === 'table') {
       insertTable()
       return
@@ -734,7 +757,7 @@ export function WysiwygEditor() {
     if (noteFollow && cmd.type !== 'focus' && cmd.type !== 'open-search' && cmd.type !== 'select-title') {
       return false
     }
-    surface.focus()
+    focusSurface()
     if (cmd.type === 'focus') return true
     if (cmd.type === 'open-search') return false
     if (cmd.type === 'insert') {

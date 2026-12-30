@@ -114,9 +114,17 @@ function applyCmFormat(view: EditorView, kind: EditorFormat) {
     case 'quote':
       prefixLine('> ')
       break
-    case 'checkbox':
-      prefixLine('- [ ] ')
+    case 'checkbox': {
+      const line = view.state.doc.lineAt(view.state.selection.main.from)
+      const text = line.text
+      let next = text
+      if (/^\s*[-*]\s+\[ \]/.test(text)) next = text.replace(/\[ \]/, '[x]')
+      else if (/^\s*[-*]\s+\[[xX]\]/.test(text)) next = text.replace(/\[[xX]\]/, '[ ]')
+      else if (/^\s*[-*]\s+/.test(text)) next = text.replace(/^(\s*[-*]\s+)/, '$1[ ] ')
+      else next = `- [ ] ${text.replace(/^\s+/, '')}`
+      if (next !== text) view.dispatch({ changes: { from: line.from, to: line.to, insert: next } })
       break
+    }
     case 'table':
       view.dispatch(view.state.replaceSelection(MD_TABLE))
       break

@@ -1,0 +1,119 @@
+.properties-editor {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.properties-editor-header {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.55rem;
+  min-height: 28px;
+}
+
+.properties-editor-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+  padding: 0.15rem 0.2rem;
+}
+
+.properties-editor-toggle:hover {
+  color: var(--text);
+}
+
+.properties-editor-count {
+  font-size: 0.7rem;
+  color: var(--text-faint);
+}
+
+.properties-editor-add {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.properties-editor-add:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.properties-editor-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0 0.55rem 0.45rem;
+}
+
+.properties-editor-row {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 8rem) minmax(0, 1fr) 24px;
+  gap: 0.3rem;
+  align-items: center;
+}
+
+.properties-editor-key,
+.properties-editor-value {
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.22rem 0.4rem;
+}
+
+.properties-editor-key {
+  color: var(--text-muted);
+}
+
+.properties-editor-key:focus,
+.properties-editor-value:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.properties-editor-row button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.properties-editor-row button:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.properties-editor-empty {
+  margin: 0;
+  padding: 0.15rem 0.2rem 0.1rem;
+  font-size: 0.75rem;
+  color: var(--text-faint);
+}
+
+.workspace.pure-mode .properties-editor {
+  display: none;
+}

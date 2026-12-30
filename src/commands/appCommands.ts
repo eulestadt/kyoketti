@@ -13,6 +13,9 @@ import { promptFileRename } from '../components/ui/noteMenu'
 import { displayNoteName } from '../lib/noteNames'
 import { extractAliases } from '../lib/vaultIndex'
 import { setFrontmatterProperty, parseYamlFrontmatter, writeYamlFrontmatter } from '../lib/bases/frontmatter'
+import { newNoteHotkey } from '../lib/displayMode'
+import { requestAddFileProperty } from '../lib/propertiesUi'
+import { toggleWysiwygToolbar } from '../lib/wysiwygToolbar'
 import {
   findNoteByFileName,
   formatDailyNoteName,
@@ -32,7 +35,8 @@ export type CommandHost = {
   editorContent: string
   viewMode: ViewMode
   leftPanel: 'files' | 'search' | 'graph' | 'canvas'
-  rightPanel: 'backlinks' | 'outgoing' | 'outline' | 'tags' | null
+  rightPanel: 'backlinks' | 'outgoing' | 'outline' | 'tags' | 'properties' | null
+  installedApp: boolean
   localGraph: boolean
   theme: 'light' | 'dark'
   leftCollapsed: boolean
@@ -59,7 +63,7 @@ export type CommandHost = {
   setEditorContent: (content: string) => void
   setViewMode: (mode: ViewMode) => void
   setLeftPanel: (panel: 'files' | 'search' | 'graph' | 'canvas') => void
-  setRightPanel: (panel: 'backlinks' | 'outgoing' | 'outline' | 'tags' | null) => void
+  setRightPanel: (panel: 'backlinks' | 'outgoing' | 'outline' | 'tags' | 'properties' | null) => void
   setSearchQuery: (query: string) => void
   setLocalGraph: (value: boolean) => void
   revealInNavigation: (id: string) => void
@@ -130,7 +134,7 @@ export function buildAppCommands(host: CommandHost): CommandDef[] {
     { id: 'command-palette:open', name: 'Open command palette', hotkey: 'Mod+P', bind: false, run: () => undefined },
     { id: 'switcher:open', name: 'Quick switcher: Open quick switcher', hotkey: 'Mod+O', keywords: 'go to file', run: host.openSwitcher },
     { id: 'app:open-settings', name: 'Open settings', hotkey: 'Mod+,', run: host.openSettings },
-    { id: 'file-explorer:new-file', name: 'Create new note', hotkey: 'Mod+N', run: () => { if (parentId) void host.createNote(parentId, 'Untitled') } },
+    { id: 'file-explorer:new-file', name: 'Create new note', hotkey: newNoteHotkey(host.installedApp), keywords: 'new note cmd n', run: () => { if (parentId) void host.createNote(parentId, 'Untitled') } },
     { id: 'file-explorer:new-folder', name: 'Create new folder', run: () => {
       if (!parentId) return
       const name = window.prompt('New folder name', 'New folder')
@@ -220,14 +224,17 @@ export function buildAppCommands(host: CommandHost): CommandDef[] {
     } },
     { id: 'graph:toggle-local', name: 'Graph view: Toggle local graph', run: () => host.setLocalGraph(!host.localGraph) },
 
-    { id: 'app:toggle-left-sidebar', name: 'Toggle left sidebar', run: () => host.setLeftCollapsed((v) => !v) },
-    { id: 'app:toggle-right-sidebar', name: 'Toggle right sidebar', run: () => host.setRightPanel(host.rightPanel ? null : 'backlinks') },
+    { id: 'app:toggle-left-sidebar', name: 'Toggle left sidebar', hotkey: 'Mod+\\', run: () => host.setLeftCollapsed((v) => !v) },
+    { id: 'app:show-left-sidebar', name: 'Show left sidebar', keywords: 'files explorer', run: () => host.setLeftCollapsed(false) },
+    { id: 'app:hide-left-sidebar', name: 'Hide left sidebar', run: () => host.setLeftCollapsed(true) },
+    { id: 'app:toggle-right-sidebar', name: 'Toggle right sidebar', hotkey: 'Mod+Shift+\\', run: () => host.setRightPanel(host.rightPanel ? null : 'backlinks') },
     { id: 'app:toggle-ribbon', name: 'Toggle ribbon', run: () => host.setRibbonHidden((v) => !v) },
     { id: 'workspace:toggle-pure', name: 'Toggle pure editor mode', hotkey: 'Mod+Shift+P', run: () => host.togglePureMode() },
     { id: 'backlink:open', name: 'Backlinks: Show backlinks', run: () => host.setRightPanel('backlinks') },
     { id: 'outgoing-links:open', name: 'Outgoing links: Show outgoing links', run: () => host.setRightPanel('outgoing') },
     { id: 'outline:open', name: 'Outline: Show outline', run: () => host.setRightPanel('outline') },
     { id: 'tag-pane:open', name: 'Tags view: Show tags', run: () => host.setRightPanel('tags') },
+    { id: 'properties:open', name: 'Properties view: Show properties', keywords: 'frontmatter metadata yaml', run: () => host.setRightPanel('properties') },
 
     { id: 'editor:toggle-source', name: 'Toggle Live Preview/Source mode', run: () => {
       host.setViewMode(host.viewMode === 'source' ? 'live' : 'source')
@@ -242,24 +249,25 @@ export function buildAppCommands(host: CommandHost): CommandDef[] {
     { id: 'editor:focus', name: 'Focus on last note', run: () => { dispatchEditor({ type: 'focus' }) } },
     { id: 'editor:open-search', name: 'Search current file', hotkey: 'Mod+F', run: () => { openEditorSearch() } },
 
-    { id: 'editor:toggle-bold', name: 'Toggle bold', hotkey: 'Mod+B', run: () => formatOrSwitch(host, 'bold') },
-    { id: 'editor:toggle-italics', name: 'Toggle italic', hotkey: 'Mod+I', run: () => formatOrSwitch(host, 'italic') },
-    { id: 'editor:toggle-strikethrough', name: 'Toggle strikethrough', run: () => formatOrSwitch(host, 'strike') },
+    { id: 'editor:toggle-bold', name: 'Toggle bold', hotkey: 'Mod+B', keywords: 'strong toolbar', run: () => formatOrSwitch(host, 'bold') },
+    { id: 'editor:toggle-italics', name: 'Toggle italic', hotkey: 'Mod+I', keywords: 'emphasis toolbar', run: () => formatOrSwitch(host, 'italic') },
+    { id: 'editor:toggle-strikethrough', name: 'Toggle strikethrough', keywords: 'strike toolbar', run: () => formatOrSwitch(host, 'strike') },
     { id: 'editor:toggle-code', name: 'Toggle code', run: () => formatOrSwitch(host, 'code') },
     { id: 'editor:toggle-highlight', name: 'Toggle highlight', run: () => formatOrSwitch(host, 'highlight') },
     { id: 'editor:toggle-comments', name: 'Toggle comment', run: () => formatOrSwitch(host, 'comment') },
-    { id: 'editor:toggle-blockquote', name: 'Toggle blockquote', run: () => formatOrSwitch(host, 'quote') },
-    { id: 'editor:toggle-bullet-list', name: 'Toggle bullet list', run: () => formatOrSwitch(host, 'ul') },
-    { id: 'editor:toggle-numbered-list', name: 'Toggle numbered list', run: () => formatOrSwitch(host, 'ol') },
-    { id: 'editor:toggle-checklist-status', name: 'Toggle checkbox status', run: () => formatOrSwitch(host, 'checkbox') },
-    { id: 'editor:set-heading-1', name: 'Set as heading 1', run: () => formatOrSwitch(host, 'h1') },
-    { id: 'editor:set-heading-2', name: 'Set as heading 2', run: () => formatOrSwitch(host, 'h2') },
-    { id: 'editor:set-heading-3', name: 'Set as heading 3', run: () => formatOrSwitch(host, 'h3') },
-    { id: 'editor:set-heading-4', name: 'Set as heading 4', run: () => formatOrSwitch(host, 'h4') },
-    { id: 'editor:set-heading-5', name: 'Set as heading 5', run: () => formatOrSwitch(host, 'h5') },
-    { id: 'editor:set-heading-6', name: 'Set as heading 6', run: () => formatOrSwitch(host, 'h6') },
+    { id: 'editor:toggle-blockquote', name: 'Toggle blockquote', keywords: 'quote toolbar', run: () => formatOrSwitch(host, 'quote') },
+    { id: 'editor:toggle-bullet-list', name: 'Toggle bullet list', keywords: 'ul unordered toolbar', run: () => formatOrSwitch(host, 'ul') },
+    { id: 'editor:toggle-numbered-list', name: 'Toggle numbered list', keywords: 'ol ordered toolbar', run: () => formatOrSwitch(host, 'ol') },
+    { id: 'editor:toggle-checklist-status', name: 'Toggle checkbox status', hotkey: 'Mod+Enter', keywords: 'task todo', run: () => formatOrSwitch(host, 'checkbox') },
+    { id: 'editor:set-heading-1', name: 'Set as heading 1', keywords: 'h1 heading 1 toolbar', run: () => formatOrSwitch(host, 'h1') },
+    { id: 'editor:set-heading-2', name: 'Set as heading 2', keywords: 'h2 heading 2 toolbar', run: () => formatOrSwitch(host, 'h2') },
+    { id: 'editor:set-heading-3', name: 'Set as heading 3', keywords: 'h3 heading 3', run: () => formatOrSwitch(host, 'h3') },
+    { id: 'editor:set-heading-4', name: 'Set as heading 4', keywords: 'h4 heading 4', run: () => formatOrSwitch(host, 'h4') },
+    { id: 'editor:set-heading-5', name: 'Set as heading 5', keywords: 'h5 heading 5', run: () => formatOrSwitch(host, 'h5') },
+    { id: 'editor:set-heading-6', name: 'Set as heading 6', keywords: 'h6 heading 6', run: () => formatOrSwitch(host, 'h6') },
     { id: 'editor:set-heading-0', name: 'Remove heading', run: () => formatOrSwitch(host, 'heading-remove') },
-    { id: 'editor:insert-table', name: 'Insert table', run: () => formatOrSwitch(host, 'table') },
+    { id: 'editor:insert-table', name: 'Insert table', keywords: 'toolbar', run: () => formatOrSwitch(host, 'table') },
+    { id: 'editor:toggle-formatting-toolbar', name: 'Toggle formatting toolbar', keywords: 'hide show h1 bold', run: () => { toggleWysiwygToolbar() } },
     { id: 'editor:insert-horizontal-rule', name: 'Insert horizontal rule', run: () => insertOrAppend(host, '\n---\n') },
     { id: 'editor:insert-codeblock', name: 'Insert code block', run: () => insertOrAppend(host, MD_CODEBLOCK) },
     { id: 'editor:insert-callout', name: 'Insert callout', run: () => insertOrAppend(host, MD_CALLOUT) },
@@ -292,20 +300,21 @@ export function buildAppCommands(host: CommandHost): CommandDef[] {
       if (!alias?.trim()) return
       const aliases = extractAliases(file.frontmatter)
       if (!aliases.includes(alias.trim())) aliases.push(alias.trim())
-      void host.writeFileContent(file.id, setFrontmatterProperty(file.content, 'aliases', aliases))
+      host.setEditorContent(setFrontmatterProperty(host.editorContent, 'aliases', aliases))
     } },
-    { id: 'markdown:add-metadata-property', name: 'Add file property', run: () => {
+    { id: 'markdown:add-metadata-property', name: 'Add file property', hotkey: 'Mod+;', keywords: 'frontmatter yaml metadata', run: () => {
       if (!file) return
+      if (requestAddFileProperty()) return
       const key = window.prompt('Property name')
       if (!key?.trim()) return
       const value = window.prompt('Property value', '')
-      void host.writeFileContent(file.id, setFrontmatterProperty(file.content, key.trim(), value ?? ''))
+      host.setEditorContent(setFrontmatterProperty(host.editorContent, key.trim(), value ?? ''))
     } },
     { id: 'markdown:clear-metadata-properties', name: 'Clear file properties', run: () => {
       if (!file) return
       if (!window.confirm('Clear all properties (frontmatter) on this file?')) return
-      const { body } = parseYamlFrontmatter(file.content)
-      void host.writeFileContent(file.id, writeYamlFrontmatter({}, body))
+      const { body } = parseYamlFrontmatter(host.editorContent)
+      host.setEditorContent(writeYamlFrontmatter({}, body))
     } },
 
     { id: 'bookmarks:bookmark-current-view', name: 'Bookmarks: Bookmark…', run: () => {

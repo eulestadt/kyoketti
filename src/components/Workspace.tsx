@@ -18,6 +18,8 @@ import {
   Terminal,
   LayoutDashboard,
   Plus,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react'
 import { useApp } from '../hooks/useApp'
 import { useTheme } from '../hooks/useTheme'
@@ -44,6 +46,8 @@ import {
 } from '../lib/commandStore'
 import { insertSnippet, openEditorSearch } from '../lib/editorBridge'
 import { parseYamlFrontmatter } from '../lib/bases/frontmatter'
+import { useStandaloneApp } from '../hooks/useStandaloneApp'
+import { countNoteWords } from '../lib/wordCount'
 import { shortNoteDiff } from '../lib/noteDiff'
 import { loadBookmarks } from '../lib/bookmarks'
 import type { LeftPanel, OpenTab } from '../types'
@@ -196,6 +200,7 @@ export function Workspace() {
   } = useApp()
 
   const { theme, setTheme, toggleTheme } = useTheme()
+  const installedApp = useStandaloneApp()
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [picker, setPicker] = useState<null | 'template' | 'bookmarks'>(null)
@@ -341,6 +346,7 @@ export function Workspace() {
         leftCollapsed,
         ribbonHidden,
         pureMode,
+        installedApp,
         openFile,
         closeTab,
         closeOtherTabs,
@@ -397,6 +403,7 @@ export function Workspace() {
       leftCollapsed,
       ribbonHidden,
       pureMode,
+      installedApp,
       openFile,
       closeTab,
       closeOtherTabs,
@@ -510,6 +517,7 @@ export function Workspace() {
   const closeMobileNav = () => setMobileNavOpen(false)
   const ribbonNavActive = (panel: LeftPanel) =>
     leftPanel === panel && (!narrow || panel === 'graph' || mobileNavOpen)
+  const wordCount = activeFileId && activeTab && !hideMarkdownModes ? countNoteWords(editorContent) : null
 
   return (
     <div
@@ -596,6 +604,15 @@ export function Workspace() {
           ) : (
             <GlobalSearch onSelectFile={closeMobileNav} />
           )}
+          <button
+            type="button"
+            className="left-sidebar-hide"
+            title="Hide left sidebar"
+            aria-label="Hide left sidebar"
+            onClick={() => setLeftCollapsed(true)}
+          >
+            <ChevronLeft size={15} />
+          </button>
         </aside>
       )}
 
@@ -751,10 +768,26 @@ export function Workspace() {
             </div>
           </>
         )}
+        {leftCollapsed && !pureMode && leftPanel !== 'graph' && (
+          <button
+            type="button"
+            className="left-sidebar-fab"
+            title="Show left sidebar"
+            aria-label="Show left sidebar"
+            onClick={() => setLeftCollapsed(false)}
+          >
+            <ChevronRight size={15} />
+          </button>
+        )}
         {!pureMode && (
           <footer className="status-bar">
             <span>{statusMessage}</span>
             <span className="status-right">
+              {wordCount != null && (
+                <span>
+                  {wordCount} {wordCount === 1 ? 'word' : 'words'}
+                </span>
+              )}
               {offline && <span className="offline-pill">Offline</span>}
               {pendingCount > 0 && (
                 <button
