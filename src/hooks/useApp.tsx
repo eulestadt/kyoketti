@@ -104,7 +104,13 @@ import {
   seedNoteContent,
 } from '../lib/noteNames'
 import { createSaveScheduler, HEADING_SYNC_IDLE_MS } from '../lib/saveSchedule'
-import { normalizeNoteText, wouldDropLocalEdits } from '../lib/noteDiff'
+import {
+  isForeignVaultChange,
+  isOwnVaultEcho,
+  normalizeNoteText,
+  preferredMine,
+  wouldDropLocalEdits,
+} from '../lib/noteDiff'
 import { defaultBaseContent, ensureBaseFileName, isBaseFileName } from '../lib/bases'
 import { defaultCanvasContent, ensureCanvasFileName, isCanvasFileName } from '../lib/canvas'
 import { childNames, findVaultNode, isInsideVaultNode, uniqueAvailableName, uniqueCopyName } from '../lib/vaultTree'
@@ -206,7 +212,7 @@ type AppState = {
   offlineResume: OfflineResumeInfo | null
   localPermissionNeeded: boolean
   noteFollow: boolean
-  noteConflict: { fileId: string; remote: string } | null
+  noteConflict: { fileId: string; remote: string; local: string } | null
 }
 
 type AppActions = {
@@ -318,7 +324,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [offlineResume, setOfflineResume] = useState<OfflineResumeInfo | null>(null)
   const [localPermissionNeeded, setLocalPermissionNeeded] = useState(false)
   const [followIds, setFollowIds] = useState<string[]>([])
-  const [noteConflict, setNoteConflict] = useState<{ fileId: string; remote: string } | null>(null)
+  const [noteConflict, setNoteConflict] = useState<{
+    fileId: string
+    remote: string
+    local: string
+  } | null>(null)
   const contentCache = useRef(new Map<string, string>())
   const persistTimer = useRef<number | null>(null)
   const headingSyncTimer = useRef<number | null>(null)
@@ -358,6 +368,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const ackedContentRef = useRef(new Map<string, string>())
   const prevAckedRef = useRef(new Map<string, string>())
   const suppressedRemoteRef = useRef(new Map<string, string>())
+  const outgoingWritesRef = useRef(new Map<string, string[]>())
   const saveStatusRef = useRef(saveStatus)
   const saveActiveIfDirtyRef = useRef<(fileId: string) => Promise<void>>(async () => {})
   const reconcileOpenNotesRef = useRef<(onlyId?: string) => Promise<void>>(async () => {})
@@ -436,6 +447,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     suppressedRemoteRef.current.delete(id)
   }
 
+  const rememberOutgoing = (fileId: string, content: string) => {
+    const id = resolveLiveId(fileId)
+    const normalized = normalizeNoteText(content)
+    const prev = outgoingWritesRef.current.get(id) ?? []
+    if (prev[prev.length - 1] === normalized) return
+    outgoingWritesRef.current.set(id, [...prev, normalized].slice(-8))
+  }
+
+  const outgoingFor = (fileId: string) =>
+    outgoingWritesRef.current.get(resolveLiveId(fileId)) ?? []
+
   const fileIsDirty = useCallback((fileId: string) => {
     if (tabsRef.current.some((tab) => tab.id === fileId && tab.dirty)) return true
     const local =
@@ -460,6 +482,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ackedContentRef.current.clear()
     prevAckedRef.current.clear()
     suppressedRemoteRef.current.clear()
+    outgoingWritesRef.current.clear()
   }, [])
 
   useEffect(() => {
@@ -635,6 +658,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (suppressed != null) {
       suppressedRemoteRef.current.set(to, suppressed)
       suppressedRemoteRef.current.delete(from)
+    }
+    const outgoing = outgoingWritesRef.current.get(from)
+    if (outgoing) {
+      outgoingWritesRef.current.set(to, outgoing)
+      outgoingWritesRef.current.delete(from)
     }
     presenceRef.current?.remap(from, to)
     setFollowIds((prev) => {
@@ -1477,6 +1505,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!demoRef.current && !localRef.current && !sessionRef.current) return null
       const note = await enqueuePersist(async () => {
         const id = resolveLiveId(fileId)
+        rememberOutgoing(id, content)
         if (demoRef.current) demoWrite(id, content)
         else if (localRef.current) await localWrite(id, content)
         else {
@@ -1530,6 +1559,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const liveId = resolveLiveId(fileId)
         const note = rememberSaved(liveId, content, false)
         presenceRef.current?.broadcastSaved(liveId, content)
+        rememberOutgoing(liveId, content)
         await queueOp({ type: 'write', fileId: liveId, content })
         if (liveId === activeFileIdRef.current) {
           if (editorContentRef.current !== content) setSaveStatus('unsaved')
@@ -1773,6 +1803,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       } catch (err) {
         if (!shouldQueueOffline(err)) throw err
+        rememberOutgoing(fileId, content)
         await queueOp({ type: 'write', fileId, content })
         rememberSaved(fileId, content, false)
         schedulePersist()
@@ -2406,6 +2437,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const reconcileOpenNotes = useCallback(async (onlyId?: string) => {
     if (offlineRef.current || browserOffline()) return
+    if (saveInFlight.current) return
     if (Date.now() - lastLocalSaveAt.current < RECONCILE_GRACE_MS) return
     const presence = presenceRef.current
     const ids = onlyId
@@ -2424,19 +2456,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
           ? editorContentRef.current
           : contentCache.current.get(fileId)
       if (local == null) continue
+      const liveId = resolveLiveId(fileId)
+      const acked = ackedContentRef.current.get(liveId)
+      const prevAcked = prevAckedRef.current.get(liveId)
+      const outgoing = outgoingFor(liveId)
       const remoteNorm = normalizeNoteText(remote)
       const localNorm = normalizeNoteText(local)
       if (remoteNorm === localNorm) {
-        if (!ackedContentRef.current.has(fileId)) markAcked(fileId, local)
+        if (!ackedContentRef.current.has(liveId)) markAcked(fileId, local)
         continue
       }
-      const acked = ackedContentRef.current.get(resolveLiveId(fileId))
+      if (isOwnVaultEcho(remote, acked, prevAcked, outgoing)) {
+        if (fileIsDirty(fileId) || localNorm !== remoteNorm) {
+          void saveActiveIfDirtyRef.current(fileId)
+        }
+        continue
+      }
+      if (!isForeignVaultChange(local, remote, acked, prevAcked, outgoing)) {
+        if (fileIsDirty(fileId)) void saveActiveIfDirtyRef.current(fileId)
+        continue
+      }
       if (wouldDropLocalEdits(local, remote, acked)) {
         if (suppressedRemoteRef.current.get(fileId) === remoteNorm) continue
-        if (fileId === activeFileIdRef.current) setNoteConflict({ fileId, remote })
-        continue
-      }
-      if (acked != null && remoteNorm === prevAckedRef.current.get(resolveLiveId(fileId))) {
+        if (fileId === activeFileIdRef.current) {
+          setNoteConflict({ fileId, remote, local })
+        }
         continue
       }
       applyingPeerRef.current = true
@@ -2470,7 +2514,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         applyingPeerRef.current = false
       }, 0)
     }
-  }, [readRemoteText])
+  }, [fileIsDirty, readRemoteText])
 
   reconcileOpenNotesRef.current = (onlyId?: string) => reconcileOpenNotes(onlyId)
 
@@ -2505,12 +2549,52 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setStatusMessage('Loaded the other copy')
         return
       }
+      const live =
+        conflict.fileId === activeFileIdRef.current
+          ? editorContentRef.current
+          : contentCache.current.get(conflict.fileId)
+      const mine = preferredMine(live, conflict.local, conflict.remote)
+      applyingPeerRef.current = true
+      contentCache.current.set(conflict.fileId, mine)
+      if (activeFileIdRef.current === conflict.fileId) {
+        editorContentRef.current = mine
+        setEditorContentState(mine)
+        setSaveStatus('unsaved')
+        setTabs((prev) =>
+          prev.map((tab) => (tab.id === conflict.fileId ? { ...tab, dirty: true } : tab)),
+        )
+      }
+      window.setTimeout(() => {
+        applyingPeerRef.current = false
+      }, 0)
       suppressedRemoteRef.current.set(conflict.fileId, normalizeNoteText(conflict.remote))
       setNoteConflict(null)
-      void saveActiveFile()
+      void (async () => {
+        try {
+          await writeVaultText(conflict.fileId, mine)
+          if (activeFileIdRef.current === conflict.fileId) {
+            if (normalizeNoteText(editorContentRef.current) === normalizeNoteText(mine)) {
+              setSaveStatus(offlineRef.current ? 'pending' : 'saved')
+            }
+          }
+        } catch (err) {
+          if (shouldQueueOffline(err)) {
+            rememberOutgoing(conflict.fileId, mine)
+            rememberSaved(conflict.fileId, mine, false)
+            await queueOp({ type: 'write', fileId: conflict.fileId, content: mine })
+            if (activeFileIdRef.current === conflict.fileId) {
+              setSaveStatus('pending')
+              setError(null)
+            }
+          } else if (activeFileIdRef.current === conflict.fileId) {
+            setSaveStatus('error')
+            setError(err instanceof Error ? err.message : 'Save failed')
+          }
+        }
+      })()
       setStatusMessage('Keeping this copy')
     },
-    [noteConflict, rememberSaved, saveActiveFile],
+    [noteConflict, queueOp, rememberSaved, writeVaultText],
   )
 
   useEffect(() => {

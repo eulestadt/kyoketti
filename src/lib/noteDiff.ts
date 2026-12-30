@@ -21,6 +21,54 @@ export function wouldDropLocalEdits(
   return true
 }
 
+function sameNote(a: string, b: string): boolean {
+  return normalizeNoteText(a) === normalizeNoteText(b)
+}
+
+/** Vault body matches a write from this browser (last ack, previous ack, or in-flight/queued). */
+export function isOwnVaultEcho(
+  remote: string,
+  acked: string | null | undefined,
+  prevAcked: string | null | undefined,
+  outgoing: Iterable<string> = [],
+): boolean {
+  const r = normalizeNoteText(remote)
+  if (acked != null && r === normalizeNoteText(acked)) return true
+  if (prevAcked != null && r === normalizeNoteText(prevAcked)) return true
+  for (const body of outgoing) {
+    if (r === normalizeNoteText(body)) return true
+  }
+  return false
+}
+
+/**
+ * True only when the vault copy cannot be explained as our own save.
+ * A stale fetch of our last write is not "changed in another place".
+ */
+export function isForeignVaultChange(
+  local: string,
+  remote: string,
+  acked: string | null | undefined,
+  prevAcked: string | null | undefined,
+  outgoing: Iterable<string> = [],
+): boolean {
+  if (sameNote(local, remote)) return false
+  if (isOwnVaultEcho(remote, acked, prevAcked, outgoing)) return false
+  if (acked == null) return false
+  return !sameNote(remote, acked)
+}
+
+/** If the live buffer was already replaced with theirs, restore the captured mine snapshot. */
+export function preferredMine(
+  live: string | null | undefined,
+  snapshot: string,
+  remote: string,
+): string {
+  if (live == null) return snapshot
+  if (sameNote(live, remote)) return snapshot
+  return live
+}
+
 export type ShortDiffRow = { kind: 'add' | 'del'; text: string }
 
 export type ShortDiff = {

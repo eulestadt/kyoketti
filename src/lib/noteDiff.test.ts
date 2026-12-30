@@ -1,4 +1,7 @@
 import {
+  isForeignVaultChange,
+  isOwnVaultEcho,
+  preferredMine,
   shortNoteDiff,
   unmatchedLines,
   wouldDropLocalEdits,
@@ -40,7 +43,43 @@ function testShortDiff() {
   assert(order.summary.includes('order'), 'reorder summary')
 }
 
+function testOwnEchoAndForeign() {
+  assert(isOwnVaultEcho('old vault', 'old vault', undefined), 'acked copy is ours')
+  assert(isOwnVaultEcho('older', 'new', 'older'), 'prev ack is stale read')
+  assert(isOwnVaultEcho('queued body', 'old vault', undefined, ['queued body']), 'queued write is ours')
+  assert(!isOwnVaultEcho('other device', 'old vault', undefined, ['queued body']), 'unknown remote')
+
+  assert(
+    !isForeignVaultChange('typed more', 'old vault', 'old vault', undefined),
+    'unacked vs last ack is still us',
+  )
+  assert(
+    !isForeignVaultChange('typed more', 'old vault', undefined, undefined),
+    'no ack yet is us',
+  )
+  assert(
+    isForeignVaultChange('typed more', 'other device', 'old vault', undefined),
+    'vault moved while we typed',
+  )
+  assert(
+    isForeignVaultChange('old vault', 'other device', 'old vault', undefined),
+    'clean local, foreign remote',
+  )
+  assert(
+    !isForeignVaultChange('typed more', 'typed more', 'old vault', undefined),
+    'already matches remote',
+  )
+}
+
+function testPreferredMine() {
+  assert(preferredMine('theirs', 'mine snapshot', 'theirs') === 'mine snapshot', 'restore after wipe')
+  assert(preferredMine('newer mine', 'mine snapshot', 'theirs') === 'newer mine', 'keep live typing')
+  assert(preferredMine(null, 'mine snapshot', 'theirs') === 'mine snapshot', 'missing live')
+}
+
 testWouldDrop()
+testOwnEchoAndForeign()
+testPreferredMine()
 testUnmatched()
 testShortDiff()
 console.log('noteDiff tests ok')

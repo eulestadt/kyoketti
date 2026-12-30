@@ -346,6 +346,19 @@
   color: var(--text-muted);
 }
 
+.note-conflict-toggle {
+  align-self: flex-start;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.72rem;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .note-conflict-summary {
   color: var(--text-faint);
 }

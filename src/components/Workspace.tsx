@@ -96,19 +96,32 @@ function NoteConflictBanner({
   onKeep: () => void
   onLoadTheirs: () => void
 }) {
-  const diff = useMemo(() => shortNoteDiff(mine, theirs), [mine, theirs])
+  const [showDiff, setShowDiff] = useState(false)
+  const diff = useMemo(
+    () => (showDiff ? shortNoteDiff(mine, theirs) : null),
+    [mine, showDiff, theirs],
+  )
   return (
     <div className="note-sync-banner conflict">
       <div className="note-conflict-main">
-        <span>Loading the vault copy would drop text you typed.</span>
-        <div className="note-conflict-diff" aria-label={diff.summary}>
-          <div className="note-conflict-summary">{diff.summary}</div>
-          {diff.rows.map((row, i) => (
-            <div key={`${row.kind}-${i}`} className={`note-conflict-line ${row.kind}`}>
-              {row.kind === 'del' ? '−' : '+'} {row.text || ' '}
-            </div>
-          ))}
-        </div>
+        <span>This note changed in another place.</span>
+        <button
+          type="button"
+          className="note-conflict-toggle"
+          onClick={() => setShowDiff((open) => !open)}
+        >
+          {showDiff ? 'Hide differences' : 'Show differences'}
+        </button>
+        {diff && (
+          <div className="note-conflict-diff" aria-label={diff.summary}>
+            <div className="note-conflict-summary">{diff.summary}</div>
+            {diff.rows.map((row, i) => (
+              <div key={`${row.kind}-${i}`} className={`note-conflict-line ${row.kind}`}>
+                {row.kind === 'del' ? '−' : '+'} {row.text || ' '}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
       <div className="note-sync-actions">
         <button type="button" onClick={onKeep}>
@@ -726,7 +739,7 @@ export function Workspace() {
               )}
               {noteConflict && noteConflict.fileId === activeFileId && !noteFollow && (
                 <NoteConflictBanner
-                  mine={editorContent}
+                  mine={noteConflict.local}
                   theirs={noteConflict.remote}
                   onKeep={() => resolveNoteConflict('keep')}
                   onLoadTheirs={() => resolveNoteConflict('theirs')}
