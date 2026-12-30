@@ -7,6 +7,7 @@ import {
   markPropertiesEditorMounted,
 } from '../../lib/propertiesUi'
 import { formatPropertyValue, parsePropertyValue } from '../../lib/propertyValues'
+import { loadWysiwygToolbarVisible, WYSIWYG_TOOLBAR_EVENT } from '../../lib/wysiwygToolbar'
 import './PropertiesEditor.css'
 
 type DraftRow = { id: number; key: string; value: string }
@@ -18,6 +19,7 @@ export function PropertiesEditor({ readOnly = false }: { readOnly?: boolean }) {
   const locked = readOnly || noteFollow
   const [open, setOpen] = useState(keys.length > 0)
   const [drafts, setDrafts] = useState<DraftRow[]>([])
+  const [toolbarVisible, setToolbarVisible] = useState(loadWysiwygToolbarVisible)
   const nextDraftId = useRef(1)
   const keyInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -41,6 +43,14 @@ export function PropertiesEditor({ readOnly = false }: { readOnly?: boolean }) {
     window.addEventListener(ADD_FILE_PROPERTY_EVENT, onAdd)
     return () => window.removeEventListener(ADD_FILE_PROPERTY_EVENT, onAdd)
   }, [locked])
+
+  useEffect(() => {
+    function syncToolbar() {
+      setToolbarVisible(loadWysiwygToolbarVisible())
+    }
+    window.addEventListener(WYSIWYG_TOOLBAR_EVENT, syncToolbar)
+    return () => window.removeEventListener(WYSIWYG_TOOLBAR_EVENT, syncToolbar)
+  }, [])
 
   function commitFrontmatter(next: Record<string, unknown>) {
     setEditorContent(writeYamlFrontmatter(next, parsed.body))
@@ -93,6 +103,7 @@ export function PropertiesEditor({ readOnly = false }: { readOnly?: boolean }) {
     })
   }
 
+  if (!toolbarVisible) return null
   if (keys.length === 0 && drafts.length === 0) return null
 
   return (
