@@ -1,0 +1,46 @@
+.page-preview {
+  position: fixed;
+  z-index: 80;
+  width: min(320px, calc(100vw - 16px));
+  max-height: 240px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+}
+
+.page-preview-title {
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: left;
+  padding: 0.45rem 0.65rem;
+  cursor: pointer;
+}
+
+.page-preview-title:hover {
+  background: var(--bg-hover);
+}
+
+.page-preview-body {
+  overflow: auto;
+  padding: 0.45rem 0.65rem 0.7rem;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.page-preview-body h1,
+.page-preview-body h2,
+.page-preview-body h3 {
+  font-size: 0.9rem;
+  margin: 0.2rem 0;
+  color: var(--text);
+}

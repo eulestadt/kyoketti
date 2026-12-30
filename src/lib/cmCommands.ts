@@ -27,6 +27,16 @@ export function applyCmCommand(view: EditorView, cmd: EditorCommand): boolean {
     applyCmFormat(view, cmd.kind)
     return true
   }
+  if (cmd.type === 'jump-heading') {
+    const lineNo = Math.min(Math.max(1, cmd.line), view.state.doc.lines)
+    const line = view.state.doc.line(lineNo)
+    view.dispatch({
+      selection: { anchor: line.from },
+      effects: EditorView.scrollIntoView(line.from, { y: 'start' }),
+    })
+    view.focus()
+    return true
+  }
   if (cmd.type === 'select-title') {
     const text = view.state.doc.toString()
     const match = text.match(/^#(?!#)\s+(.*)$/m)

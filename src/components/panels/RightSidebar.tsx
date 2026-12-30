@@ -1,8 +1,11 @@
 import { useMemo } from 'react'
+import { ArrowUpRight, Link2, List, ListTree, Tag } from 'lucide-react'
 import { useApp } from '../../hooks/useApp'
 import { parseYamlFrontmatter } from '../../lib/bases/frontmatter'
+import { jumpToHeading } from '../../lib/headingJump'
 import { buildOutline } from '../../lib/markdown'
 import { formatPropertyValue } from '../../lib/propertyValues'
+import { findUnlinkedMentions } from '../../lib/unlinkedMentions'
 import { resolveNoteRef } from '../../lib/vaultIndex'
 import { compactItems, ContextMenu, useContextMenu } from '../ui/ContextMenu'
 import { noteMenuItems } from '../ui/noteMenu'
@@ -23,6 +26,8 @@ export function RightSidebar() {
     editorContent,
     openFile,
     setRightPanel,
+    setLeftPanel,
+    setSearchQuery,
     renameNode,
     deleteNode,
     duplicateFile,
@@ -36,6 +41,14 @@ export function RightSidebar() {
   }, [activeFileId, index])
 
   const outline = useMemo(() => buildOutline(editorContent), [editorContent])
+
+  const unlinked = useMemo(() => {
+    if (!activeFileId) return []
+    const note = index.notesById.get(activeFileId)
+    if (!note) return []
+    const linkedIds = backlinks.flatMap((item) => (item ? [item.id] : []))
+    return findUnlinkedMentions(index.notesById.values(), note, linkedIds)
+  }, [activeFileId, backlinks, index.notesById])
 
   const outgoing = useMemo(() => {
     if (!activeFileId) return []
@@ -79,20 +92,45 @@ export function RightSidebar() {
   return (
     <aside className="right-sidebar">
       <div className="right-tabs">
-        <button className={rightPanel === 'backlinks' ? 'active' : ''} onClick={() => setRightPanel('backlinks')}>
-          Backlinks
+        <button
+          className={rightPanel === 'backlinks' ? 'active' : ''}
+          title="Backlinks"
+          aria-label="Backlinks"
+          onClick={() => setRightPanel('backlinks')}
+        >
+          <Link2 size={15} />
         </button>
-        <button className={rightPanel === 'outgoing' ? 'active' : ''} onClick={() => setRightPanel('outgoing')}>
-          Outgoing
+        <button
+          className={rightPanel === 'outgoing' ? 'active' : ''}
+          title="Outgoing links"
+          aria-label="Outgoing links"
+          onClick={() => setRightPanel('outgoing')}
+        >
+          <ArrowUpRight size={15} />
         </button>
-        <button className={rightPanel === 'outline' ? 'active' : ''} onClick={() => setRightPanel('outline')}>
-          Outline
+        <button
+          className={rightPanel === 'outline' ? 'active' : ''}
+          title="Outline"
+          aria-label="Outline"
+          onClick={() => setRightPanel('outline')}
+        >
+          <ListTree size={15} />
         </button>
-        <button className={rightPanel === 'tags' ? 'active' : ''} onClick={() => setRightPanel('tags')}>
-          Tags
+        <button
+          className={rightPanel === 'tags' ? 'active' : ''}
+          title="Tags"
+          aria-label="Tags"
+          onClick={() => setRightPanel('tags')}
+        >
+          <Tag size={15} />
         </button>
-        <button className={rightPanel === 'properties' ? 'active' : ''} onClick={() => setRightPanel('properties')}>
-          Props
+        <button
+          className={rightPanel === 'properties' ? 'active' : ''}
+          title="Properties"
+          aria-label="Properties"
+          onClick={() => setRightPanel('properties')}
+        >
+          <List size={15} />
         </button>
       </div>
 
@@ -108,6 +146,15 @@ export function RightSidebar() {
                 </li>
               ) : null,
             )}
+          </ul>
+          <h3>Unlinked mentions</h3>
+          {unlinked.length === 0 && <p className="muted">No unlinked mentions.</p>}
+          <ul>
+            {unlinked.map((note) => (
+              <li key={note.id} onContextMenu={(e) => open(e, { kind: 'note', note })}>
+                <button onClick={() => void openFile(note.id)}>{note.title}</button>
+              </li>
+            ))}
           </ul>
         </div>
       )}
@@ -137,13 +184,18 @@ export function RightSidebar() {
           <h3>Outline</h3>
           {outline.length === 0 && <p className="muted">No headings in this note.</p>}
           <ul className="outline-list">
-            {outline.map((item) => (
+            {outline.map((item, index) => (
               <li
                 key={`${item.line}-${item.text}`}
                 style={{ paddingLeft: (item.level - 1) * 12 }}
                 onContextMenu={(e) => open(e, { kind: 'heading', text: item.text })}
               >
-                {item.text}
+                <button
+                  type="button"
+                  onClick={() => jumpToHeading({ index, line: item.line, text: item.text })}
+                >
+                  {item.text}
+                </button>
               </li>
             ))}
           </ul>
@@ -159,8 +211,9 @@ export function RightSidebar() {
               <li key={tag} onContextMenu={(e) => open(e, { kind: 'tag', tag, ids })}>
                 <button
                   onClick={() => {
-                    const first = ids[0]
-                    if (first) void openFile(first)
+                    setSearchQuery(`#${tag}`)
+                    setLeftPanel('search')
+                    window.dispatchEvent(new Event('kairos:show-left-sidebar'))
                   }}
                 >
                   #{tag}

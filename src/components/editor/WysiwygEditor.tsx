@@ -23,6 +23,7 @@ import {
 import { handleAltArrowWordNav } from '../../lib/wordNavigation'
 import { resolveNoteRef } from '../../lib/vaultIndex'
 import { subscribeEditor, type EditorCommand, type EditorFormat } from '../../lib/editorBridge'
+import { scrollPreviewHeading, subscribeHeadingJump } from '../../lib/headingJump'
 import { captureEditableRange, restoreEditableRange } from '../../lib/editorSelection'
 import {
   loadWysiwygToolbarVisible,
@@ -357,6 +358,12 @@ export function WysiwygEditor() {
 
   useEffect(() => {
     return subscribeEditor((cmd) => applyCmdRef.current(cmd))
+  }, [])
+
+  useEffect(() => {
+    return subscribeHeadingJump((detail) => {
+      scrollPreviewHeading(surfaceRef.current, detail.index)
+    })
   }, [])
 
   useEffect(() => {

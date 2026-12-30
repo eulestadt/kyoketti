@@ -13,6 +13,7 @@ import { isImageFileName } from '../../lib/media'
 import { useVaultMediaSrc } from '../../hooks/useVaultMedia'
 import { applyCmCommand } from '../../lib/cmCommands'
 import { subscribeEditor } from '../../lib/editorBridge'
+import { bodyLineToSourceLine, scrollPreviewHeading, subscribeHeadingJump } from '../../lib/headingJump'
 import {
   imageFilesFromDataTransfer,
   isImageOnlyTransfer,
@@ -107,6 +108,14 @@ function SourceEditor({
   }, [])
 
   useEffect(() => {
+    return subscribeHeadingJump((detail) => {
+      const view = viewRef.current
+      if (!view) return
+      applyCmCommand(view, { type: 'jump-heading', line: bodyLineToSourceLine(value, detail.line) })
+    })
+  }, [value])
+
+  useEffect(() => {
     if (!titleSelectRequest || titleSelectRequest.id !== activeFileId) return
     const view = viewRef.current
     if (!view) return
@@ -199,15 +208,14 @@ export function MarkdownEditor() {
 
   const noteBody =
     viewMode === 'reading' ? (
-      <div key={activeFileId} className="reading-scroll">
-        <MarkdownWithBases
-          content={editorContent}
-          thisFileId={activeFileId}
-          onInternalClick={(title) =>
-            void openNoteByTitle(title, index.notesById.get(activeFileId)?.path)
-          }
-        />
-      </div>
+      <ReadingNote
+        key={activeFileId}
+        content={editorContent}
+        thisFileId={activeFileId}
+        onInternalClick={(title) =>
+          void openNoteByTitle(title, index.notesById.get(activeFileId)?.path)
+        }
+      />
     ) : viewMode === 'wysiwyg' ? (
       <WysiwygEditor key={activeFileId} />
     ) : viewMode === 'live' ? (
@@ -249,6 +257,28 @@ export function MarkdownEditor() {
     <div className="note-shell">
       <PropertiesEditor readOnly={noteFollow || viewMode === 'reading'} />
       <div className="note-shell-body">{noteBody}</div>
+    </div>
+  )
+}
+
+function ReadingNote({
+  content,
+  thisFileId,
+  onInternalClick,
+}: {
+  content: string
+  thisFileId: string | null
+  onInternalClick: (title: string) => void
+}) {
+  const rootRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    return subscribeHeadingJump((detail) => {
+      scrollPreviewHeading(rootRef.current, detail.index)
+    })
+  }, [])
+  return (
+    <div ref={rootRef} className="reading-scroll">
+      <MarkdownWithBases content={content} thisFileId={thisFileId ?? undefined} onInternalClick={onInternalClick} />
     </div>
   )
 }

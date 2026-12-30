@@ -19,15 +19,14 @@
 }
 
 .right-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: transparent;
   border: none;
   color: var(--text-muted);
   padding: 0.55rem 0.1rem;
-  font-size: 0.7rem;
   cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   min-width: 0;
 }
 
@@ -99,9 +98,14 @@
 .outline-list li {
   color: var(--text-muted);
   font-size: 0.85rem;
-  padding: 0.2rem 0;
-  cursor: context-menu;
+  padding: 0;
+  cursor: pointer;
   border-radius: 4px;
+}
+
+.outline-list li button {
+  color: inherit;
+  font-size: inherit;
 }
 
 .outline-list li:hover {

@@ -30,6 +30,7 @@ import { GraphView } from './graph/GraphView'
 import { MarkdownEditor } from './editor/MarkdownEditor'
 import { TabBar } from './tabs/TabBar'
 import { RightSidebar } from './panels/RightSidebar'
+import { PagePreview } from './ui/PagePreview'
 import { QuickSwitcher } from './search/QuickSwitcher'
 import { CommandPalette } from './search/CommandPalette'
 import { ensureMarkdownFileName } from '../lib/noteNames'
@@ -235,6 +236,15 @@ export function Workspace() {
   useEffect(() => {
     activeTabRef.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   }, [activeFileId])
+
+  useEffect(() => {
+    function onShowLeft() {
+      if (narrow) setMobileNavOpen(true)
+      else setLeftCollapsed(false)
+    }
+    window.addEventListener('kairos:show-left-sidebar', onShowLeft)
+    return () => window.removeEventListener('kairos:show-left-sidebar', onShowLeft)
+  }, [narrow, setLeftCollapsed])
 
   useEffect(() => {
     if (!narrow) {
@@ -808,6 +818,7 @@ export function Workspace() {
       </main>
 
       {!pureMode && <RightSidebar />}
+      {!pureMode && <PagePreview />}
 
       {pureMode && (
         <button

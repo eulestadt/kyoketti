@@ -25,6 +25,7 @@ export type EditorCommand =
   | { type: 'focus' }
   | { type: 'open-search' }
   | { type: 'select-title' }
+  | { type: 'jump-heading'; line: number }
 
 type Listener = (cmd: EditorCommand) => boolean
 
