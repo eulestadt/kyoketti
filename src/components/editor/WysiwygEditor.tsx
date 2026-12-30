@@ -254,7 +254,7 @@ function outdentSelection() {
 }
 
 export function WysiwygEditor() {
-  const { editorContent, setEditorContent, openNoteByTitle, openFile, index, activeFileId, titleSelectRequest } = useApp()
+  const { editorContent, setEditorContent, openNoteByTitle, openFile, index, activeFileId, titleSelectRequest, noteFollow } = useApp()
   const surfaceRef = useRef<HTMLDivElement>(null)
   const lastFileId = useRef<string | null>(null)
   const lastSerialized = useRef(editorContent)
@@ -344,7 +344,7 @@ export function WysiwygEditor() {
 
   function syncFromDom() {
     const el = surfaceRef.current
-    if (!el || applyingExternal.current) return
+    if (!el || applyingExternal.current || noteFollow) return
     const body = htmlToMarkdown(el.innerHTML)
     const next = withPreservedFrontmatter(lastSerialized.current, body)
     if (next === lastSerialized.current) return
@@ -636,6 +636,9 @@ export function WysiwygEditor() {
   applyCmdRef.current = (cmd: EditorCommand) => {
     const surface = surfaceRef.current
     if (!surface || !document.contains(surface)) return false
+    if (noteFollow && cmd.type !== 'focus' && cmd.type !== 'open-search' && cmd.type !== 'select-title') {
+      return false
+    }
     surface.focus()
     if (cmd.type === 'focus') return true
     if (cmd.type === 'open-search') return false
@@ -671,8 +674,8 @@ export function WysiwygEditor() {
   const menu = tableMenu
 
   return (
-    <div className={`wysiwyg-editor ${toolbarVisible ? '' : 'toolbar-hidden'}`}>
-      {toolbarVisible ? (
+    <div className={`wysiwyg-editor ${toolbarVisible && !noteFollow ? '' : 'toolbar-hidden'}`}>
+      {toolbarVisible && !noteFollow ? (
         <div className="wysiwyg-toolbar" role="toolbar" aria-label="Formatting">
           <button type="button" title="Heading 1" onMouseDown={(e) => e.preventDefault()} onClick={() => handleFormat('h1')}>
             <Heading1 size={15} />
@@ -714,6 +717,7 @@ export function WysiwygEditor() {
           </button>
         </div>
       ) : (
+        !noteFollow ? (
         <button
           type="button"
           className="wysiwyg-format-fab"
@@ -724,17 +728,19 @@ export function WysiwygEditor() {
         >
           <ChevronDown size={15} />
         </button>
+        ) : null
       )}
       <div className="wysiwyg-scroll">
         <div
           ref={surfaceRef}
           className="wysiwyg-surface markdown-preview"
-          contentEditable
+          contentEditable={!noteFollow}
           suppressContentEditableWarning
           role="textbox"
           aria-multiline="true"
+          aria-readonly={noteFollow}
           aria-label="WYSIWYG editor"
-          spellCheck
+          spellCheck={!noteFollow}
           onInput={syncFromDom}
           onBlur={syncFromDom}
           onKeyDown={handleKeyDown}

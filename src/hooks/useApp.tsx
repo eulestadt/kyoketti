@@ -142,6 +142,12 @@ import {
   sessionFromIdentity,
 } from '../lib/offlineApply'
 import { parseDailyNoteName } from '../lib/dailyNotes'
+import {
+  EDIT_BROADCAST_MS,
+  NotePresence,
+  RECONCILE_GRACE_MS,
+  vaultSyncKey,
+} from '../lib/noteSync'
 import type {
   AuthProvider,
   AuthSession,
@@ -197,6 +203,8 @@ type AppState = {
   pendingCount: number
   offlineResume: OfflineResumeInfo | null
   localPermissionNeeded: boolean
+  noteFollow: boolean
+  noteConflict: { fileId: string; remote: string } | null
 }
 
 type AppActions = {
@@ -243,6 +251,8 @@ type AppActions = {
   resumeOffline: () => Promise<void>
   syncPending: () => Promise<void>
   grantLocalAccess: () => Promise<void>
+  takeOverNote: () => Promise<void>
+  resolveNoteConflict: (choice: 'keep' | 'theirs') => void
   authProvider: AuthProvider | null
 }
 
@@ -305,6 +315,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [pendingCount, setPendingCount] = useState(0)
   const [offlineResume, setOfflineResume] = useState<OfflineResumeInfo | null>(null)
   const [localPermissionNeeded, setLocalPermissionNeeded] = useState(false)
+  const [followIds, setFollowIds] = useState<string[]>([])
+  const [noteConflict, setNoteConflict] = useState<{ fileId: string; remote: string } | null>(null)
   const contentCache = useRef(new Map<string, string>())
   const saveTimer = useRef<number | null>(null)
   const persistTimer = useRef<number | null>(null)
@@ -325,6 +337,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const closedTabsRef = useRef<OpenTab[]>([])
   const tabsRef = useRef<OpenTab[]>([])
   const syncingRef = useRef(false)
+  const presenceRef = useRef<NotePresence | null>(null)
+  if (!presenceRef.current) presenceRef.current = new NotePresence()
+  const applyingPeerRef = useRef(false)
+  const editBroadcastTimer = useRef<number | null>(null)
+  const indexPatchTimer = useRef<number | null>(null)
+  const lastLocalSaveAt = useRef(0)
+  const saveStatusRef = useRef(saveStatus)
+  const saveActiveIfDirtyRef = useRef<(fileId: string) => Promise<void>>(async () => {})
+  const reconcileOpenNotesRef = useRef<(onlyId?: string) => Promise<void>>(async () => {})
 
   useEffect(() => {
     editorContentRef.current = editorContent
@@ -356,6 +377,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     offlineRef.current = offline
   }, [offline])
+  useEffect(() => {
+    saveStatusRef.current = saveStatus
+  }, [saveStatus])
 
   const setViewMode = useCallback((mode: ViewMode) => {
     setViewModeState(mode)
@@ -386,6 +410,92 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (localRef.current) return 'local'
     return sessionRef.current?.provider === 'github' ? 'github' : 'google'
   }, [])
+
+  const fileIsDirty = useCallback((fileId: string) => {
+    if (tabsRef.current.some((tab) => tab.id === fileId && tab.dirty)) return true
+    if (fileId !== activeFileIdRef.current) return false
+    return saveStatusRef.current === 'unsaved' || saveStatusRef.current === 'saving'
+  }, [])
+
+  const resetNotePresence = useCallback(() => {
+    presenceRef.current?.releaseAll()
+    setFollowIds([])
+    setNoteConflict(null)
+  }, [])
+
+  useEffect(() => {
+    const presence = presenceRef.current
+    if (!presence) return
+    presence.attach({
+      getVaultKey: () => vaultSyncKey(currentKind(), vaultRef.current?.folderId),
+      shouldLock: (fileId) => {
+        const name =
+          indexRef.current.notesById.get(fileId)?.name ??
+          tabsRef.current.find((tab) => tab.id === fileId)?.name ??
+          treeFindName(treeRef.current, fileId) ??
+          ''
+        return name ? !isImageFileName(name) : true
+      },
+      getContent: (fileId) =>
+        fileId === activeFileIdRef.current
+          ? editorContentRef.current
+          : contentCache.current.get(fileId),
+      isDirty: (fileId) => fileIsDirty(fileId),
+      applyPeer: (fileId, content, info) => {
+        applyingPeerRef.current = true
+        contentCache.current.set(fileId, content)
+        if (activeFileIdRef.current === fileId) {
+          editorContentRef.current = content
+          setEditorContentState(content)
+          if (info.saved) {
+            setSaveStatus(offlineRef.current ? 'pending' : 'saved')
+            setTabs((prev) => prev.map((tab) => (tab.id === fileId ? { ...tab, dirty: false } : tab)))
+            setNoteConflict((prev) => (prev?.fileId === fileId ? null : prev))
+          }
+        }
+        if (indexPatchTimer.current) window.clearTimeout(indexPatchTimer.current)
+        indexPatchTimer.current = window.setTimeout(
+          () => {
+            const latest = contentCache.current.get(fileId)
+            const cur = indexRef.current.notesById.get(fileId)
+            if (latest == null || !cur || cur.content === latest) return
+            const note = noteFromFile(
+              {
+                id: fileId,
+                name: cur.name,
+                mimeType: mimeForVaultName(cur.name),
+                modifiedTime: new Date().toISOString(),
+              },
+              cur.path,
+              latest,
+            )
+            const nextIndex = upsertNote(indexRef.current, note)
+            indexRef.current = nextIndex
+            setIndex(nextIndex)
+          },
+          info.saved ? 0 : 180,
+        )
+        window.setTimeout(() => {
+          applyingPeerRef.current = false
+        }, 0)
+      },
+      onRoleChange: (fileId, role) => {
+        setFollowIds((prev) => {
+          const has = prev.includes(fileId)
+          if (role === 'follow') return has ? prev : [...prev, fileId]
+          return has ? prev.filter((id) => id !== fileId) : prev
+        })
+      },
+      saveIfDirty: async (fileId) => {
+        await saveActiveIfDirtyRef.current(fileId)
+      },
+    })
+    return () => {
+      presence.detach()
+      if (indexPatchTimer.current) window.clearTimeout(indexPatchTimer.current)
+      if (editBroadcastTimer.current) window.clearTimeout(editBroadcastTimer.current)
+    }
+  }, [currentKind, fileIsDirty])
 
   const persistNow = useCallback(async () => {
     const liveVault = vaultRef.current
@@ -448,6 +558,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const remapLocalId = useCallback((from: string, to: string) => {
     if (from === to) return
+    presenceRef.current?.remap(from, to)
+    setFollowIds((prev) => {
+      if (!prev.includes(from)) return prev
+      return [...new Set(prev.map((id) => (id === from ? to : id)))]
+    })
+    setNoteConflict((prev) => (prev?.fileId === from ? { ...prev, fileId: to } : prev))
     const cache = contentCache.current.get(from)
     if (cache != null) {
       contentCache.current.set(to, cache)
@@ -703,6 +819,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       localStorage.setItem(VAULT_KEY, JSON.stringify(next))
       setVaultState(next)
       contentCache.current.clear()
+      resetNotePresence()
       setTabs([])
       setActiveFileId(null)
       setEditorContentState('')
@@ -716,7 +833,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } finally {
       setConnecting(false)
     }
-  }, [])
+  }, [resetNotePresence])
 
   const startDemo = useCallback(() => {
     void clearLocalVault()
@@ -758,12 +875,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setTabs([])
       setActiveFileId(null)
       setEditorContentState('')
+      resetNotePresence()
       setOfflineResume(null)
       setPendingCount(0)
       setLocalPermissionNeeded(false)
       setStatusMessage('Signed out')
     })()
-  }, [demo, local])
+  }, [demo, local, resetNotePresence])
 
   const refreshVault = useCallback(async () => {
     if (!vault) return
@@ -867,6 +985,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const setVault = useCallback(async (next: VaultConfig) => {
     localStorage.setItem(VAULT_KEY, JSON.stringify(next))
     setVaultState(next)
+    resetNotePresence()
     setTabs([])
     setActiveFileId(null)
     setEditorContentState('')
@@ -878,7 +997,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setError(err instanceof Error ? err.message : 'Failed to save vault preference')
       }
     }
-  }, [])
+  }, [resetNotePresence])
 
   const clearVault = useCallback(() => {
     void (async () => {
@@ -893,6 +1012,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setTabs([])
         setActiveFileId(null)
         setEditorContentState('')
+        resetNotePresence()
         contentCache.current.clear()
         await clearOfflineData()
         setOfflineResume(null)
@@ -908,6 +1028,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setTabs([])
       setActiveFileId(null)
       setEditorContentState('')
+      resetNotePresence()
       contentCache.current.clear()
       if (!demoRef.current) {
         void clearVaultServer().catch(() => undefined)
@@ -916,7 +1037,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setPendingCount(0)
       }
     })()
-  }, [])
+  }, [resetNotePresence])
 
   useEffect(() => {
     if (bootstrapping) return
@@ -997,6 +1118,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (next[next.length - 1] !== fileId) next.push(fileId)
           navRef.current = { stack: next.slice(-80), index: next.length - 1 }
         }
+        void presenceRef.current?.roleFor(fileId).then((role) => {
+          if (activeFileIdRef.current !== fileId) return
+          if (role === 'follow') {
+            setSaveStatus('saved')
+            setStatusMessage(`${note.path} · open in another window`)
+            return
+          }
+          void reconcileOpenNotesRef.current(fileId)
+        })
       } catch (err) {
         if (shouldQueueOffline(err)) {
           setError('This file is not available offline')
@@ -1028,6 +1158,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (fileId: string) => {
       const tab = tabsRef.current.find((t) => t.id === fileId)
       if (tab) closedTabsRef.current = [...closedTabsRef.current, { ...tab, dirty: false }].slice(-40)
+      presenceRef.current?.release(fileId)
+      setFollowIds((prev) => (prev.includes(fileId) ? prev.filter((id) => id !== fileId) : prev))
+      setNoteConflict((prev) => (prev?.fileId === fileId ? null : prev))
       setTabs((prev) => {
         const next = prev.filter((t) => t.id !== fileId)
         if (activeFileIdRef.current === fileId) {
@@ -1056,6 +1189,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const dropped = prev.filter((t) => t.id !== fileId)
         if (dropped.length) {
           closedTabsRef.current = [...closedTabsRef.current, ...dropped.map((t) => ({ ...t, dirty: false }))].slice(-40)
+          for (const tab of dropped) presenceRef.current?.release(tab.id)
+          const droppedIds = new Set(dropped.map((tab) => tab.id))
+          setFollowIds((ids) => ids.filter((id) => !droppedIds.has(id)))
         }
         const keep = prev.filter((t) => t.id === fileId)
         if (!keep.length) return prev
@@ -1068,10 +1204,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const closeAllTabs = useCallback(() => {
     closedTabsRef.current = [...closedTabsRef.current, ...tabsRef.current.map((t) => ({ ...t, dirty: false }))].slice(-40)
+    resetNotePresence()
     setTabs([])
     setActiveFileId(null)
     setEditorContentState('')
-  }, [])
+  }, [resetNotePresence])
 
   const closeTabsToTheRight = useCallback(
     (fileId: string) => {
@@ -1081,6 +1218,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const dropped = prev.slice(idx + 1)
         if (dropped.length) {
           closedTabsRef.current = [...closedTabsRef.current, ...dropped.map((t) => ({ ...t, dirty: false }))].slice(-40)
+          for (const tab of dropped) presenceRef.current?.release(tab.id)
+          const droppedIds = new Set(dropped.map((tab) => tab.id))
+          setFollowIds((ids) => ids.filter((id) => !droppedIds.has(id)))
         }
         const next = prev.slice(0, idx + 1)
         if (activeFileIdRef.current && !next.some((t) => t.id === activeFileIdRef.current)) {
@@ -1171,6 +1311,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (headingSyncInFlight.current) return
       const id = fileId ?? activeFileIdRef.current
       if (!id) return
+      if (presenceRef.current?.following(id)) return
       const content = id === activeFileIdRef.current ? editorContentRef.current : contentCache.current.get(id)
       if (content == null) return
       const node = findVaultNode(treeRef.current, id)
@@ -1224,6 +1365,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const fileId = activeFileIdRef.current
     const content = editorContentRef.current
     if (!fileId) return
+    if (presenceRef.current?.following(fileId)) return
     if (!demoRef.current && !localRef.current && !sessionRef.current) return
     setSaveStatus('saving')
     try {
@@ -1240,12 +1382,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       }
       const note = rememberSaved(fileId, content)
+      lastLocalSaveAt.current = Date.now()
+      presenceRef.current?.broadcastSaved(fileId, content)
       setSaveStatus('saved')
       setStatusMessage(`Saved ${note.path}`)
       schedulePersist()
     } catch (err) {
       if (shouldQueueOffline(err)) {
         const note = rememberSaved(fileId, content)
+        lastLocalSaveAt.current = Date.now()
+        presenceRef.current?.broadcastSaved(fileId, content)
         await queueOp({ type: 'write', fileId, content })
         setSaveStatus('pending')
         setError(null)
@@ -1259,13 +1405,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const setEditorContent = useCallback(
     (content: string) => {
+      if (applyingPeerRef.current) return
+      const fileId = activeFileIdRef.current
+      if (fileId && presenceRef.current?.following(fileId)) return
       editorContentRef.current = content
       setEditorContentState(content)
       setSaveStatus('unsaved')
       setTabs((prev) =>
         prev.map((t) => (t.id === activeFileIdRef.current ? { ...t, dirty: true } : t)),
       )
-      const fileId = activeFileIdRef.current
       if (saveTimer.current) window.clearTimeout(saveTimer.current)
       saveTimer.current = window.setTimeout(() => {
         void saveActiveFile()
@@ -1274,9 +1422,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       headingSyncTimer.current = window.setTimeout(() => {
         if (fileId) void syncFilenameFromHeading(fileId)
       }, 2500)
+      if (editBroadcastTimer.current) window.clearTimeout(editBroadcastTimer.current)
+      if (fileId) {
+        editBroadcastTimer.current = window.setTimeout(() => {
+          presenceRef.current?.broadcastEdit(fileId, editorContentRef.current)
+        }, EDIT_BROADCAST_MS)
+      }
     },
     [saveActiveFile, syncFilenameFromHeading],
   )
+
+  saveActiveIfDirtyRef.current = async (fileId: string) => {
+    if (fileId !== activeFileIdRef.current) return
+    if (!fileIsDirty(fileId)) return
+    await saveActiveFile()
+  }
 
   const createVaultTextFile = useCallback(
     async (
@@ -1409,6 +1569,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const writeFileContent = useCallback(
     async (fileId: string, content: string) => {
       if (!demoRef.current && !localRef.current && !sessionRef.current) return
+      if (presenceRef.current?.following(fileId)) {
+        setError('This note is open in another window')
+        return
+      }
       contentCache.current.set(fileId, content)
       try {
         if (demoRef.current) demoWrite(fileId, content)
@@ -1447,6 +1611,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setTabs((prev) => prev.map((t) => (t.id === fileId ? { ...t, dirty: false } : t)))
         setSaveStatus(offlineRef.current ? 'pending' : 'saved')
       }
+      lastLocalSaveAt.current = Date.now()
+      presenceRef.current?.broadcastSaved(fileId, content)
       schedulePersist()
     },
     [ensureDriveToken, queueOp, schedulePersist],
@@ -1873,6 +2039,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await queueOp({ type: 'delete', fileId: id })
       }
       contentCache.current.delete(id)
+      presenceRef.current?.release(id)
+      setFollowIds((prev) => (prev.includes(id) ? prev.filter((fileId) => fileId !== id) : prev))
+      setNoteConflict((prev) => (prev?.fileId === id ? null : prev))
       if (treeRef.current) {
         const nextTree = removeVaultNode(treeRef.current, id)
         treeRef.current = nextTree
@@ -2031,12 +2200,127 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await refreshVault()
   }, [flushQueue, refreshVault])
 
+  const readRemoteText = useCallback(
+    async (fileId: string): Promise<string | null> => {
+      try {
+        if (demoRef.current) return demoRead(fileId)
+        if (localRef.current) return await localRead(fileId)
+        const accessToken = await ensureDriveToken()
+        if (sessionRef.current?.provider === 'github') {
+          const repoId = vaultRef.current?.folderId
+          if (!repoId) return null
+          return await githubRead(accessToken, repoId, fileId)
+        }
+        return await downloadTextFile(accessToken, fileId)
+      } catch {
+        return null
+      }
+    },
+    [ensureDriveToken],
+  )
+
+  const reconcileOpenNotes = useCallback(async (onlyId?: string) => {
+    if (offlineRef.current || browserOffline()) return
+    if (Date.now() - lastLocalSaveAt.current < RECONCILE_GRACE_MS) return
+    const presence = presenceRef.current
+    const ids = onlyId
+      ? [onlyId]
+      : [...new Set(
+          [activeFileIdRef.current, ...tabsRef.current.map((tab) => tab.id)].filter(
+            (id): id is string => Boolean(id),
+          ),
+        )]
+    for (const fileId of ids) {
+      if (presence?.following(fileId)) continue
+      const remote = await readRemoteText(fileId)
+      if (remote == null) continue
+      const local =
+        fileId === activeFileIdRef.current
+          ? editorContentRef.current
+          : contentCache.current.get(fileId)
+      if (local == null || remote === local) continue
+      if (fileIsDirty(fileId)) {
+        if (fileId === activeFileIdRef.current) setNoteConflict({ fileId, remote })
+        continue
+      }
+      applyingPeerRef.current = true
+      contentCache.current.set(fileId, remote)
+      const existing = indexRef.current.notesById.get(fileId)
+      if (existing) {
+        const note = noteFromFile(
+          {
+            id: fileId,
+            name: existing.name,
+            mimeType: mimeForVaultName(existing.name),
+            modifiedTime: new Date().toISOString(),
+          },
+          existing.path,
+          remote,
+        )
+        const nextIndex = upsertNote(indexRef.current, note)
+        indexRef.current = nextIndex
+        setIndex(nextIndex)
+      }
+      if (activeFileIdRef.current === fileId) {
+        editorContentRef.current = remote
+        setEditorContentState(remote)
+        setSaveStatus('saved')
+        setTabs((prev) => prev.map((tab) => (tab.id === fileId ? { ...tab, dirty: false } : tab)))
+        setStatusMessage('Updated from another device')
+      }
+      window.setTimeout(() => {
+        applyingPeerRef.current = false
+      }, 0)
+    }
+  }, [fileIsDirty, readRemoteText])
+
+  reconcileOpenNotesRef.current = (onlyId?: string) => reconcileOpenNotes(onlyId)
+
+  const takeOverNote = useCallback(async () => {
+    const fileId = activeFileIdRef.current
+    if (!fileId) return
+    const ok = await presenceRef.current?.claim(fileId)
+    if (!ok) {
+      setStatusMessage('Still open in another window')
+      return
+    }
+    setFollowIds((prev) => prev.filter((id) => id !== fileId))
+    setStatusMessage('Editing here')
+  }, [])
+
+  const resolveNoteConflict = useCallback(
+    (choice: 'keep' | 'theirs') => {
+      const conflict = noteConflict
+      if (!conflict) return
+      if (choice === 'theirs') {
+        applyingPeerRef.current = true
+        contentCache.current.set(conflict.fileId, conflict.remote)
+        if (activeFileIdRef.current === conflict.fileId) {
+          editorContentRef.current = conflict.remote
+          setEditorContentState(conflict.remote)
+        }
+        rememberSaved(conflict.fileId, conflict.remote)
+        window.setTimeout(() => {
+          applyingPeerRef.current = false
+        }, 0)
+        setNoteConflict(null)
+        setStatusMessage('Loaded the other copy')
+        return
+      }
+      setNoteConflict(null)
+      void saveActiveFile()
+      setStatusMessage('Keeping this copy')
+    },
+    [noteConflict, rememberSaved, saveActiveFile],
+  )
+
   useEffect(() => {
     function onOnline() {
       setOffline(false)
       void (async () => {
         await flushQueue()
         if (vaultRef.current) await refreshVault()
+        await reconcileOpenNotes()
       })()
     }
     function onOffline() {
@@ -2044,19 +2328,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setStatusMessage('Offline — edits saved on this device')
     }
     function onVisible() {
-      if (document.visibilityState === 'visible' && navigator.onLine) {
-        void flushQueue()
+      if (document.visibilityState === 'visible') {
+        if (navigator.onLine) void flushQueue()
+        void reconcileOpenNotes()
       }
+    }
+    function onFocus() {
+      void reconcileOpenNotes()
     }
     window.addEventListener('online', onOnline)
     window.addEventListener('offline', onOffline)
+    window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       window.removeEventListener('online', onOnline)
       window.removeEventListener('offline', onOffline)
+      window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [flushQueue, refreshVault])
+  }, [flushQueue, refreshVault, reconcileOpenNotes])
+
+  const noteFollow = Boolean(activeFileId && followIds.includes(activeFileId))
 
   const value = useMemo(
     () => ({
@@ -2087,6 +2379,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       pendingCount,
       offlineResume,
       localPermissionNeeded,
+      noteFollow,
+      noteConflict,
       connect,
       connectGithub,
       connectLocal,
@@ -2130,6 +2424,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       resumeOffline,
       syncPending,
       grantLocalAccess,
+      takeOverNote,
+      resolveNoteConflict,
       authProvider: demo || local ? null : session?.provider ?? null,
     }),
     [
@@ -2160,6 +2456,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       pendingCount,
       offlineResume,
       localPermissionNeeded,
+      noteFollow,
+      noteConflict,
       connect,
       connectGithub,
       connectLocal,
@@ -2202,6 +2500,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       resumeOffline,
       syncPending,
       grantLocalAccess,
+      takeOverNote,
+      resolveNoteConflict,
     ],
   )
 

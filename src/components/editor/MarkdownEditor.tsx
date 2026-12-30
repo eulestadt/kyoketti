@@ -30,11 +30,13 @@ function SourceEditor({
   onChange,
   theme,
   lineNumbers,
+  editable = true,
 }: {
   value: string
   onChange: (value: string) => void
   theme: 'light' | typeof oneDark
   lineNumbers: boolean
+  editable?: boolean
 }) {
   const { activeFileId, titleSelectRequest } = useApp()
   const viewRef = useRef<EditorView | null>(null)
@@ -75,6 +77,8 @@ function SourceEditor({
       theme={theme}
       extensions={extensions}
       onChange={onChange}
+      editable={editable}
+      readOnly={!editable}
       onCreateEditor={(view) => {
         viewRef.current = view
         if (titleSelectRequest && titleSelectRequest.id === activeFileId) {
@@ -99,6 +103,7 @@ export function MarkdownEditor() {
     index,
     activeFileId,
     tabs,
+    noteFollow,
   } = useApp()
   const { theme } = useTheme()
 
@@ -127,6 +132,7 @@ export function MarkdownEditor() {
         key={activeFileId}
         content={editorContent}
         onChange={setEditorContent}
+        readOnly={noteFollow}
       />
     )
   }
@@ -142,6 +148,7 @@ export function MarkdownEditor() {
         content={editorContent}
         onChange={setEditorContent}
         thisFileId={activeFileId}
+        readOnly={noteFollow}
       />
     )
   }
@@ -174,6 +181,7 @@ export function MarkdownEditor() {
             onChange={setEditorContent}
             theme={editorTheme}
             lineNumbers={false}
+            editable={!noteFollow}
           />
         </div>
         <div className="preview-pane">
@@ -197,6 +205,7 @@ export function MarkdownEditor() {
         onChange={setEditorContent}
         theme={editorTheme}
         lineNumbers
+        editable={!noteFollow}
       />
     </div>
   )

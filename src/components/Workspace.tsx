@@ -138,6 +138,10 @@ export function Workspace() {
     syncPending,
     grantLocalAccess,
     revealRequest,
+    noteFollow,
+    noteConflict,
+    takeOverNote,
+    resolveNoteConflict,
   } = useApp()
 
   const { theme, setTheme, toggleTheme } = useTheme()
@@ -674,7 +678,30 @@ export function Workspace() {
               </div>
             )}
             <div className="editor-stage">
-              <MarkdownEditor />
+              {noteFollow && (
+                <div className="note-sync-banner">
+                  <span>This note is open in another window. You are viewing live updates.</span>
+                  <button type="button" onClick={() => void takeOverNote()}>
+                    Edit here
+                  </button>
+                </div>
+              )}
+              {noteConflict && noteConflict.fileId === activeFileId && !noteFollow && (
+                <div className="note-sync-banner conflict">
+                  <span>This note changed in another place.</span>
+                  <div className="note-sync-actions">
+                    <button type="button" onClick={() => resolveNoteConflict('keep')}>
+                      Keep mine
+                    </button>
+                    <button type="button" onClick={() => resolveNoteConflict('theirs')}>
+                      Load theirs
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div className="editor-stage-body">
+                <MarkdownEditor />
+              </div>
             </div>
           </>
         )}
