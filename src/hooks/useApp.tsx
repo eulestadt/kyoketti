@@ -103,6 +103,7 @@ import {
   replaceFirstMarkdownH1,
   seedNoteContent,
 } from '../lib/noteNames'
+import { createSaveScheduler, HEADING_SYNC_IDLE_MS } from '../lib/saveSchedule'
 import { defaultBaseContent, ensureBaseFileName, isBaseFileName } from '../lib/bases'
 import { defaultCanvasContent, ensureCanvasFileName, isCanvasFileName } from '../lib/canvas'
 import { childNames, findVaultNode, isInsideVaultNode, uniqueAvailableName, uniqueCopyName } from '../lib/vaultTree'
@@ -318,11 +319,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [followIds, setFollowIds] = useState<string[]>([])
   const [noteConflict, setNoteConflict] = useState<{ fileId: string; remote: string } | null>(null)
   const contentCache = useRef(new Map<string, string>())
-  const saveTimer = useRef<number | null>(null)
   const persistTimer = useRef<number | null>(null)
   const headingSyncTimer = useRef<number | null>(null)
   const headingSyncInFlight = useRef(false)
   const headingFollowStem = useRef(new Map<string, string>())
+  const saveInFlight = useRef(false)
+  const saveQueued = useRef(false)
+  const idAliasRef = useRef(new Map<string, string>())
+  const persistChainRef = useRef(Promise.resolve())
+  const saveActiveFileRef = useRef<() => Promise<void>>(async () => {})
+  const saveSchedulerRef = useRef<ReturnType<typeof createSaveScheduler> | null>(null)
+  if (!saveSchedulerRef.current) {
+    saveSchedulerRef.current = createSaveScheduler(() => {
+      void saveActiveFileRef.current()
+    })
+  }
   const renameNodeRef = useRef<(id: string, name: string) => Promise<void>>(async () => {})
   const editorContentRef = useRef(editorContent)
   const activeFileIdRef = useRef(activeFileId)
@@ -560,8 +571,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [],
   )
 
+  const resolveLiveId = (fileId: string) => {
+    let cur = fileId
+    for (let i = 0; i < 8; i++) {
+      const next = idAliasRef.current.get(cur)
+      if (!next) return cur
+      cur = next
+    }
+    return cur
+  }
+
+  const enqueuePersist = useCallback(<T,>(fn: () => Promise<T>): Promise<T> => {
+    const run = persistChainRef.current.then(fn, fn)
+    persistChainRef.current = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
+  }, [])
+
   const remapLocalId = useCallback((from: string, to: string) => {
     if (from === to) return
+    idAliasRef.current.set(from, to)
     presenceRef.current?.remap(from, to)
     setFollowIds((prev) => {
       if (!prev.includes(from)) return prev
@@ -1058,6 +1089,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const currentId = activeFileIdRef.current
         if (currentId && currentId !== fileId) {
           contentCache.current.set(currentId, editorContentRef.current)
+          await saveActiveIfDirtyRef.current(currentId)
+        }
+        saveSchedulerRef.current?.clear()
+        if (headingSyncTimer.current) {
+          window.clearTimeout(headingSyncTimer.current)
+          headingSyncTimer.current = null
         }
         let content = contentCache.current.get(fileId)
         const liveIndex = indexRef.current
@@ -1162,6 +1199,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const closeTab = useCallback(
     (fileId: string) => {
+      const snapshot =
+        fileId === activeFileIdRef.current
+          ? editorContentRef.current
+          : contentCache.current.get(fileId)
+      if (snapshot != null && fileIsDirty(fileId)) {
+        void saveActiveIfDirtyRef.current(fileId)
+      }
       const tab = tabsRef.current.find((t) => t.id === fileId)
       if (tab) closedTabsRef.current = [...closedTabsRef.current, { ...tab, dirty: false }].slice(-40)
       presenceRef.current?.release(fileId)
@@ -1180,7 +1224,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return next
       })
     },
-    [openFile],
+    [fileIsDirty, openFile],
   )
 
   const undoCloseTab = useCallback(() => {
@@ -1209,12 +1253,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   )
 
   const closeAllTabs = useCallback(() => {
+    for (const tab of tabsRef.current) {
+      if (fileIsDirty(tab.id)) void saveActiveIfDirtyRef.current(tab.id)
+    }
     closedTabsRef.current = [...closedTabsRef.current, ...tabsRef.current.map((t) => ({ ...t, dirty: false }))].slice(-40)
     resetNotePresence()
     setTabs([])
     setActiveFileId(null)
     setEditorContentState('')
-  }, [resetNotePresence])
+  }, [fileIsDirty, resetNotePresence])
 
   const closeTabsToTheRight = useCallback(
     (fileId: string) => {
@@ -1295,20 +1342,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const rememberSaved = useCallback((fileId: string, content: string) => {
     contentCache.current.set(fileId, content)
     const existing = indexRef.current.notesById.get(fileId)
+    const name = existing?.name ?? 'Untitled.md'
     const note = noteFromFile(
       {
         id: fileId,
-        name: existing?.name ?? 'Untitled.md',
-        mimeType: mimeForVaultName(existing?.name ?? 'Untitled.md'),
+        name,
+        mimeType: mimeForVaultName(name),
         modifiedTime: new Date().toISOString(),
       },
-      existing?.path ?? 'Untitled.md',
+      existing?.path ?? name,
       content,
     )
     const nextIndex = upsertNote(indexRef.current, note)
     indexRef.current = nextIndex
     setIndex(nextIndex)
-    setTabs((prev) => prev.map((t) => (t.id === fileId ? { ...t, dirty: false } : t)))
+    const live = fileId === activeFileIdRef.current ? editorContentRef.current : content
+    const dirty = live !== content
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === fileId ? { ...t, dirty, name: note.name, path: note.path } : t,
+      ),
+    )
     return note
   }, [])
 
@@ -1354,7 +1408,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       headingSyncInFlight.current = true
       headingFollowStem.current.set(id, noteTitleFromFileName(unique))
       try {
-        await renameNodeRef.current(id, unique)
+        await enqueuePersist(async () => {
+          await renameNodeRef.current(id, unique)
+        })
         const liveId = activeFileIdRef.current
         if (liveId && liveId !== id) {
           headingFollowStem.current.delete(id)
@@ -1364,7 +1420,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
         headingSyncInFlight.current = false
       }
     },
-    [],
+    [enqueuePersist],
+  )
+
+  const writeVaultText = useCallback(
+    async (fileId: string, content: string) => {
+      if (presenceRef.current?.following(fileId)) return null
+      if (!demoRef.current && !localRef.current && !sessionRef.current) return null
+      const note = await enqueuePersist(async () => {
+        const id = resolveLiveId(fileId)
+        if (demoRef.current) demoWrite(id, content)
+        else if (localRef.current) await localWrite(id, content)
+        else {
+          const accessToken = await ensureDriveToken()
+          if (sessionRef.current?.provider === 'github') {
+            const repoId = vaultRef.current?.folderId
+            if (!repoId) throw new Error('No GitHub vault selected')
+            await githubWrite(accessToken, repoId, id, content)
+          } else {
+            await updateTextFile(accessToken, id, content)
+          }
+        }
+        const liveId = resolveLiveId(fileId)
+        const saved = rememberSaved(liveId, content)
+        lastLocalSaveAt.current = Date.now()
+        presenceRef.current?.broadcastSaved(liveId, content)
+        return saved
+      })
+      schedulePersist()
+      return note
+    },
+    [enqueuePersist, ensureDriveToken, rememberSaved, schedulePersist],
   )
 
   const saveActiveFile = useCallback(async () => {
@@ -1373,65 +1459,92 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!fileId) return
     if (presenceRef.current?.following(fileId)) return
     if (!demoRef.current && !localRef.current && !sessionRef.current) return
-    if (saveTimer.current) {
-      window.clearTimeout(saveTimer.current)
-      saveTimer.current = null
+    saveSchedulerRef.current?.clear()
+    if (saveInFlight.current) {
+      saveQueued.current = true
+      return
     }
+    saveInFlight.current = true
+    saveQueued.current = false
     setSaveStatus('saving')
     try {
-      if (demoRef.current) demoWrite(fileId, content)
-      else if (localRef.current) await localWrite(fileId, content)
-      else {
-        const accessToken = await ensureDriveToken()
-        if (sessionRef.current?.provider === 'github') {
-          const repoId = vaultRef.current?.folderId
-          if (!repoId) throw new Error('No GitHub vault selected')
-          await githubWrite(accessToken, repoId, fileId, content)
-        } else {
-          await updateTextFile(accessToken, fileId, content)
-        }
+      const note = await writeVaultText(fileId, content)
+      const liveId = resolveLiveId(fileId)
+      const stillActive = liveId === activeFileIdRef.current
+      const leftover = stillActive && editorContentRef.current !== content
+      if (stillActive && leftover) setSaveStatus('unsaved')
+      else if (stillActive) {
+        setSaveStatus(offlineRef.current ? 'pending' : 'saved')
+        if (note) setStatusMessage(`Saved ${note.path}`)
       }
-      const note = rememberSaved(fileId, content)
-      lastLocalSaveAt.current = Date.now()
-      presenceRef.current?.broadcastSaved(fileId, content)
-      setSaveStatus('saved')
-      setStatusMessage(`Saved ${note.path}`)
-      schedulePersist()
     } catch (err) {
       if (shouldQueueOffline(err)) {
-        const note = rememberSaved(fileId, content)
+        const liveId = resolveLiveId(fileId)
+        const note = rememberSaved(liveId, content)
         lastLocalSaveAt.current = Date.now()
-        presenceRef.current?.broadcastSaved(fileId, content)
-        await queueOp({ type: 'write', fileId, content })
-        setSaveStatus('pending')
-        setError(null)
-        setStatusMessage(`Saved on this device — ${note.path}`)
-      } else {
+        presenceRef.current?.broadcastSaved(liveId, content)
+        await queueOp({ type: 'write', fileId: liveId, content })
+        if (liveId === activeFileIdRef.current) {
+          if (editorContentRef.current !== content) setSaveStatus('unsaved')
+          else {
+            setSaveStatus('pending')
+            setError(null)
+            setStatusMessage(`Saved on this device — ${note.path}`)
+          }
+        }
+      } else if (resolveLiveId(fileId) === activeFileIdRef.current) {
         setSaveStatus('error')
         setError(err instanceof Error ? err.message : 'Save failed')
       }
+    } finally {
+      saveInFlight.current = false
+      const liveId = resolveLiveId(fileId)
+      const leftover =
+        liveId === activeFileIdRef.current && editorContentRef.current !== content
+      if (saveQueued.current) {
+        saveQueued.current = false
+        void saveActiveFile()
+      } else if (leftover) {
+        saveSchedulerRef.current?.schedule()
+      }
     }
-  }, [ensureDriveToken, queueOp, rememberSaved, schedulePersist])
+  }, [writeVaultText, queueOp, rememberSaved])
 
   const setEditorContent = useCallback(
     (content: string) => {
       if (applyingPeerRef.current) return
       const fileId = activeFileIdRef.current
       if (fileId && presenceRef.current?.following(fileId)) return
+      const previous = editorContentRef.current
       editorContentRef.current = content
       setEditorContentState(content)
       setSaveStatus('unsaved')
       setTabs((prev) =>
         prev.map((t) => (t.id === activeFileIdRef.current ? { ...t, dirty: true } : t)),
       )
-      if (saveTimer.current) window.clearTimeout(saveTimer.current)
-      saveTimer.current = window.setTimeout(() => {
-        void saveActiveFile()
-      }, 900)
-      if (headingSyncTimer.current) window.clearTimeout(headingSyncTimer.current)
-      headingSyncTimer.current = window.setTimeout(() => {
-        if (fileId) void syncFilenameFromHeading(fileId)
-      }, 2500)
+      const headingChanged = firstMarkdownH1(previous) !== firstMarkdownH1(content)
+      if (headingChanged) {
+        if (headingSyncTimer.current) window.clearTimeout(headingSyncTimer.current)
+        headingSyncTimer.current = window.setTimeout(() => {
+          if (fileId) void syncFilenameFromHeading(fileId)
+        }, HEADING_SYNC_IDLE_MS)
+        saveSchedulerRef.current?.schedule()
+      } else {
+        const leavingTitle = headingSyncTimer.current != null
+        if (headingSyncTimer.current) {
+          window.clearTimeout(headingSyncTimer.current)
+          headingSyncTimer.current = null
+        }
+        if (fileId && leavingTitle) {
+          void (async () => {
+            await syncFilenameFromHeading(fileId)
+            await saveActiveFile()
+          })()
+        } else {
+          if (fileId) void syncFilenameFromHeading(fileId)
+          saveSchedulerRef.current?.schedule()
+        }
+      }
       if (editBroadcastTimer.current) window.clearTimeout(editBroadcastTimer.current)
       if (fileId) {
         editBroadcastTimer.current = window.setTimeout(() => {
@@ -1442,10 +1555,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [saveActiveFile, syncFilenameFromHeading],
   )
 
+  saveActiveFileRef.current = saveActiveFile
   saveActiveIfDirtyRef.current = async (fileId: string) => {
-    if (fileId !== activeFileIdRef.current) return
+    if (fileId === activeFileIdRef.current) {
+      if (!fileIsDirty(fileId)) return
+      await saveActiveFile()
+      return
+    }
     if (!fileIsDirty(fileId)) return
-    await saveActiveFile()
+    const content = contentCache.current.get(fileId)
+    if (content == null) return
+    try {
+      await writeVaultText(fileId, content)
+    } catch {
+      /* keep dirty; next edit or focus retries */
+    }
   }
 
   const createVaultTextFile = useCallback(
@@ -1906,18 +2030,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       }
       if (toPersist) contentCache.current.set(liveId, toPersist)
-      setIndex((prev) => {
-        const current = prev.notesById.get(liveId) ?? prev.notesById.get(id)
-        if (!current) return prev
-        return upsertNote(removeNote(prev, id), {
-          ...current,
+      const currentNote = indexRef.current.notesById.get(liveId) ?? indexRef.current.notesById.get(id)
+      if (currentNote) {
+        const nextIndex = upsertNote(removeNote(indexRef.current, id), {
+          ...currentNote,
           id: liveId,
           name,
           title: newRef.title,
           path: nextPath,
-          content: toPersist || current.content,
+          content: toPersist || currentNote.content,
         })
-      })
+        indexRef.current = nextIndex
+        setIndex(nextIndex)
+      }
       if (existing && toPersist && toPersist !== existing.content) {
         try {
           await writeFileContent(liveId, toPersist)
@@ -2343,19 +2468,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState === 'visible') {
         if (navigator.onLine) void flushQueue()
         void reconcileOpenNotes()
+        return
       }
+      const fileId = activeFileIdRef.current
+      if (fileId) void saveActiveIfDirtyRef.current(fileId)
     }
     function onFocus() {
       void reconcileOpenNotes()
     }
+    function onPageHide() {
+      const fileId = activeFileIdRef.current
+      if (fileId) void saveActiveIfDirtyRef.current(fileId)
+    }
     window.addEventListener('online', onOnline)
     window.addEventListener('offline', onOffline)
     window.addEventListener('focus', onFocus)
+    window.addEventListener('pagehide', onPageHide)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       window.removeEventListener('online', onOnline)
       window.removeEventListener('offline', onOffline)
       window.removeEventListener('focus', onFocus)
+      window.removeEventListener('pagehide', onPageHide)
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [flushQueue, refreshVault, reconcileOpenNotes])

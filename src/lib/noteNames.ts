@@ -81,6 +81,23 @@ function bodyStartOffset(raw: string): number {
   return start
 }
 
+/** Document with the first ATX H1 line removed (frontmatter kept). */
+export function contentAsideFromFirstH1(content: string): string {
+  const start = bodyStartOffset(content)
+  const body = content.slice(start)
+  const match = body.match(/^#(?!#)\s+.*$/m)
+  if (!match || match.index == null) return content
+  const lineStart = start + match.index
+  const lineEnd = lineStart + match[0].length
+  return content.slice(0, lineStart) + content.slice(lineEnd)
+}
+
+/** True when only the first H1 line changed — the body is untouched. */
+export function isHeadingOnlyChange(previous: string, next: string): boolean {
+  if (previous === next) return true
+  return contentAsideFromFirstH1(previous) === contentAsideFromFirstH1(next)
+}
+
 /** First ATX `# heading` in the note body (after YAML frontmatter). */
 export function firstMarkdownH1(content: string): string | null {
   for (const line of bodyAfterFrontmatter(content).split(/\r?\n/)) {
