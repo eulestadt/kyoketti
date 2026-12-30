@@ -6,7 +6,7 @@ import { noteMenuItems } from '../ui/noteMenu'
 import type { NoteMeta } from '../../types'
 import './GlobalSearch.css'
 
-export function GlobalSearch() {
+export function GlobalSearch({ onSelectFile }: { onSelectFile?: (id: string) => void } = {}) {
   const { index, openFile, renameNode, deleteNode, duplicateFile, searchQuery, setSearchQuery } = useApp()
   const [query, setQuery] = useState(searchQuery)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -53,7 +53,12 @@ export function GlobalSearch() {
       <ul>
         {results.map(({ note, snippet }) => (
           <li key={note.id} onContextMenu={(e) => open(e, note)}>
-            <button onClick={() => void openFile(note.id)}>
+            <button
+              onClick={() => {
+                onSelectFile?.(note.id)
+                void openFile(note.id)
+              }}
+            >
               <strong>{note.title}</strong>
               <span>{note.path}</span>
               <p>{snippet}</p>

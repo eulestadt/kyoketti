@@ -7,7 +7,7 @@ import { noteMenuItems } from '../ui/noteMenu'
 import type { VaultNode } from '../../types'
 import './CanvasList.css'
 
-export function CanvasList() {
+export function CanvasList({ onSelectFile }: { onSelectFile?: (id: string) => void } = {}) {
   const {
     tree,
     vault,
@@ -54,7 +54,10 @@ export function CanvasList() {
             key={node.id}
             type="button"
             className={`canvas-list-row ${activeFileId === node.id ? 'active' : ''}`}
-            onClick={() => void openFile(node.id, { name: node.name, path: node.path })}
+            onClick={() => {
+              onSelectFile?.(node.id)
+              void openFile(node.id, { name: node.name, path: node.path })
+            }}
             onContextMenu={(e) => open(e, node)}
           >
             <LayoutDashboard size={15} />

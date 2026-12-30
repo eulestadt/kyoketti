@@ -53,6 +53,7 @@
   border-radius: 6px;
   padding: 0.45rem 0.5rem;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .canvas-list-row:hover,

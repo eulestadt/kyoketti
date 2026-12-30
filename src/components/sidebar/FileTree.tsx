@@ -24,11 +24,26 @@ import './FileTree.css'
 
 const VAULT_DND = 'application/x-kyoketti-node'
 
+function useDesktopDrag(): boolean {
+  const [enabled, setEnabled] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches,
+  )
+  useEffect(() => {
+    const mq = window.matchMedia('(hover: hover) and (pointer: fine)')
+    const sync = () => setEnabled(mq.matches)
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [])
+  return enabled
+}
+
 type MenuTarget =
   | { kind: 'file'; node: VaultNode }
   | { kind: 'folder'; node: VaultNode }
 
-export function FileTree() {
+export function FileTree({ onSelectFile }: { onSelectFile?: (id: string) => void } = {}) {
+  const desktopDrag = useDesktopDrag()
   const {
     tree,
     vault,
@@ -96,6 +111,7 @@ export function FileTree() {
   }
 
   async function onCreateNote(parentId: string) {
+    onSelectFile?.(parentId)
     await createNote(parentId, 'Untitled')
   }
 
@@ -209,7 +225,7 @@ export function FileTree() {
             className={`tree-row folder ${isActive ? 'active' : ''} ${isDropTarget ? 'drop-target' : ''} ${dragId === node.id ? 'is-dragging' : ''}`}
             data-file-id={node.id}
             style={{ paddingLeft: 8 + depth * 12 }}
-            draggable={node.id !== vault?.folderId}
+            draggable={desktopDrag && node.id !== vault?.folderId}
             onDragStart={(e) => {
               if ((e.target as HTMLElement).closest('.tree-actions')) {
                 e.preventDefault()
@@ -277,7 +293,7 @@ export function FileTree() {
           className={`tree-row file ${isActive ? 'active' : ''} ${dragId === node.id ? 'is-dragging' : ''}`}
           data-file-id={node.id}
           style={{ paddingLeft: 8 + depth * 12 }}
-          draggable
+          draggable={desktopDrag}
           onDragStart={(e) => {
             if ((e.target as HTMLElement).closest('.tree-actions')) {
               e.preventDefault()
@@ -301,7 +317,13 @@ export function FileTree() {
           }}
           onContextMenu={(e) => open(e, { kind: 'file', node })}
         >
-          <button className="tree-main" onClick={() => void openFile(node.id)}>
+          <button
+            className="tree-main"
+            onClick={() => {
+              onSelectFile?.(node.id)
+              void openFile(node.id)
+            }}
+          >
             <span className="tree-spacer" />
             <Icon size={14} />
             <span>{displayNoteName(node.name)}</span>

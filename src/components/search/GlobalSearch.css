@@ -33,6 +33,7 @@
   cursor: pointer;
   display: grid;
   gap: 0.15rem;
+  touch-action: manipulation;
 }
 
 .global-search button:hover {

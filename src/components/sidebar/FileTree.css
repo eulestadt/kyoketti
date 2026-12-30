@@ -19,6 +19,12 @@
   cursor: context-menu;
 }
 
+@media (pointer: coarse) {
+  .tree-row {
+    min-height: 40px;
+  }
+}
+
 .tree-row.file,
 .tree-row.folder {
   cursor: grab;
@@ -55,6 +61,7 @@
   cursor: pointer;
   padding: 0.2rem 0.25rem;
   text-align: left;
+  touch-action: manipulation;
 }
 
 .tree-main span:last-child {
@@ -74,8 +81,10 @@
   padding-right: 0.2rem;
 }
 
-.tree-row:hover .tree-actions {
-  display: flex;
+@media (hover: hover) and (pointer: fine) {
+  .tree-row:hover .tree-actions {
+    display: flex;
+  }
 }
 
 .tree-actions button {

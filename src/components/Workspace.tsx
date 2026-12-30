@@ -452,6 +452,7 @@ export function Workspace() {
     ? loadBookmarks().map((b) => ({ id: b.id, title: b.name, path: b.path }))
     : undefined
   const fullNav = Boolean(narrow && mobileNavOpen && leftPanel !== 'graph' && !pureMode)
+  const closeMobileNav = () => setMobileNavOpen(false)
   const ribbonNavActive = (panel: LeftPanel) =>
     leftPanel === panel && (!narrow || panel === 'graph' || mobileNavOpen)
 
@@ -534,11 +535,11 @@ export function Workspace() {
             </div>
           )}
           {leftPanel === 'files' ? (
-            <FileTree />
+            <FileTree onSelectFile={closeMobileNav} />
           ) : leftPanel === 'canvas' ? (
-            <CanvasList />
+            <CanvasList onSelectFile={closeMobileNav} />
           ) : (
-            <GlobalSearch />
+            <GlobalSearch onSelectFile={closeMobileNav} />
           )}
         </aside>
       )}
@@ -566,11 +567,11 @@ export function Workspace() {
               </div>
             )}
             {leftPanel === 'files' ? (
-              <FileTree />
+              <FileTree onSelectFile={closeMobileNav} />
             ) : leftPanel === 'canvas' ? (
-              <CanvasList />
+              <CanvasList onSelectFile={closeMobileNav} />
             ) : (
-              <GlobalSearch />
+              <GlobalSearch onSelectFile={closeMobileNav} />
             )}
           </div>
         ) : (
