@@ -327,7 +327,40 @@
 }
 
 .note-sync-banner.conflict {
+  align-items: flex-start;
   background: color-mix(in srgb, var(--warning) 16%, var(--bg-elevated));
+}
+
+.note-conflict-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.note-conflict-diff {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.68rem;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.note-conflict-summary {
+  color: var(--text-faint);
+}
+
+.note-conflict-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note-conflict-line.del {
+  color: color-mix(in srgb, #c44 80%, var(--text));
+}
+
+.note-conflict-line.add {
+  color: color-mix(in srgb, #2a7 80%, var(--text));
 }
 
 .note-sync-banner span {

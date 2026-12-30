@@ -7,8 +7,8 @@
  *
  * Other devices / browsers (no shared locks):
  *   The vault is the source of truth. A focused window reloads the open note
- *   when it has no unsaved edits. If both copies are dirty, the user chooses
- *   keep-mine or load-theirs. Saving is last-write-wins.
+ *   only when that would not drop typed text. Otherwise keep-mine / load-theirs
+ *   with a short diff. Saving is last-write-wins.
  */
 
 export const NOTE_SYNC_CHANNEL = 'kairos-note-sync'

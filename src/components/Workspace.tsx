@@ -44,6 +44,7 @@ import {
 } from '../lib/commandStore'
 import { insertSnippet, openEditorSearch } from '../lib/editorBridge'
 import { parseYamlFrontmatter } from '../lib/bases/frontmatter'
+import { shortNoteDiff } from '../lib/noteDiff'
 import { loadBookmarks } from '../lib/bookmarks'
 import type { LeftPanel, OpenTab } from '../types'
 import './Workspace.css'
@@ -82,6 +83,43 @@ function persistFlag(key: string, value: boolean) {
   } catch {
     /* ignore */
   }
+}
+
+function NoteConflictBanner({
+  mine,
+  theirs,
+  onKeep,
+  onLoadTheirs,
+}: {
+  mine: string
+  theirs: string
+  onKeep: () => void
+  onLoadTheirs: () => void
+}) {
+  const diff = useMemo(() => shortNoteDiff(mine, theirs), [mine, theirs])
+  return (
+    <div className="note-sync-banner conflict">
+      <div className="note-conflict-main">
+        <span>Loading the vault copy would drop text you typed.</span>
+        <div className="note-conflict-diff" aria-label={diff.summary}>
+          <div className="note-conflict-summary">{diff.summary}</div>
+          {diff.rows.map((row, i) => (
+            <div key={`${row.kind}-${i}`} className={`note-conflict-line ${row.kind}`}>
+              {row.kind === 'del' ? '−' : '+'} {row.text || ' '}
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="note-sync-actions">
+        <button type="button" onClick={onKeep}>
+          Keep mine
+        </button>
+        <button type="button" onClick={onLoadTheirs}>
+          Load theirs
+        </button>
+      </div>
+    </div>
+  )
 }
 
 export function Workspace() {
@@ -687,17 +725,12 @@ export function Workspace() {
                 </div>
               )}
               {noteConflict && noteConflict.fileId === activeFileId && !noteFollow && (
-                <div className="note-sync-banner conflict">
-                  <span>This note changed in another place.</span>
-                  <div className="note-sync-actions">
-                    <button type="button" onClick={() => resolveNoteConflict('keep')}>
-                      Keep mine
-                    </button>
-                    <button type="button" onClick={() => resolveNoteConflict('theirs')}>
-                      Load theirs
-                    </button>
-                  </div>
-                </div>
+                <NoteConflictBanner
+                  mine={editorContent}
+                  theirs={noteConflict.remote}
+                  onKeep={() => resolveNoteConflict('keep')}
+                  onLoadTheirs={() => resolveNoteConflict('theirs')}
+                />
               )}
               <div className="editor-stage-body">
                 <MarkdownEditor />
