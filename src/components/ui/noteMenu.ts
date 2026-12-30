@@ -79,7 +79,7 @@ export function noteMenuItems(
       danger: true,
       onClick: () => {
         const label = displayNoteName(note.name)
-        if (!window.confirm(`Move “${label}” to trash?`)) return
+        if (!window.confirm(`Delete ${label}?`)) return
         void actions.deleteNode?.(note.id)
       },
     },

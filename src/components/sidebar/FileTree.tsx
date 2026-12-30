@@ -141,7 +141,7 @@ export function FileTree({ onSelectFile }: { onSelectFile?: (id: string) => void
 
   async function onDelete(node: VaultNode) {
     const label = node.isFolder ? node.name : displayNoteName(node.name)
-    if (!window.confirm(`Move “${label}” to trash?`)) return
+    if (!window.confirm(`Delete ${label}?`)) return
     await deleteNode(node.id)
   }
 

@@ -10,6 +10,7 @@ import {
 } from '../lib/editorBridge'
 import { copyPath, copyText, copyWikilink } from '../lib/clipboard'
 import { promptFileRename } from '../components/ui/noteMenu'
+import { displayNoteName } from '../lib/noteNames'
 import { extractAliases } from '../lib/vaultIndex'
 import { setFrontmatterProperty, parseYamlFrontmatter, writeYamlFrontmatter } from '../lib/bases/frontmatter'
 import {
@@ -184,7 +185,7 @@ export function buildAppCommands(host: CommandHost): CommandDef[] {
     } },
     { id: 'app:delete-file', name: 'Delete current file', run: () => {
       if (!tab) return
-      if (!window.confirm(`Move “${tab.name}” to trash?`)) return
+      if (!window.confirm(`Delete ${displayNoteName(tab.name)}?`)) return
       void host.deleteNode(tab.id)
     } },
     { id: 'file-explorer:duplicate-file', name: 'Make a copy of the current file', run: () => {
