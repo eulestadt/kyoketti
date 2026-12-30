@@ -75,7 +75,7 @@ function pickImageFile(): Promise<File | null> {
 }
 
 export function CanvasViewer({ content, onChange, embedded = false, readOnly = false }: Props) {
-  const { index, openFile, openNoteByTitle, createNote, createAttachment, vault, tree, activeFileId } = useApp()
+  const { index, openFile, openNoteByTitle, createNote, createAttachment, vault, tree, activeFileId, saveActiveFile } = useApp()
   const { theme } = useTheme()
   const parsed = useMemo(() => parseCanvasData(content || defaultCanvasContent()), [content])
   const [data, setData] = useState<CanvasData>(parsed.data)
@@ -291,8 +291,9 @@ export function CanvasViewer({ content, onChange, embedded = false, readOnly = f
       }))
       setSelectedNodeIds(new Set([id]))
       setContextMenu(null)
+      void saveActiveFile()
     },
-    [commit, resolveImageRef],
+    [commit, resolveImageRef, saveActiveFile],
   )
 
   const addGroup = useCallback(

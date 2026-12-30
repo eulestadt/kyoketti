@@ -1,6 +1,7 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useApp } from '../../hooks/useApp'
 import { parseFrontmatter, renderMarkdownToHtml, splitWikiInner } from '../../lib/markdown'
+import { hydrateVaultImages } from '../../lib/editorImages'
 import { isBaseFileName, splitBaseEmbedTarget, parseBaseConfig } from '../../lib/bases'
 import { isCanvasFileName } from '../../lib/canvas'
 import { resolveNoteRef } from '../../lib/vaultIndex'
@@ -84,6 +85,41 @@ function findVaultFile(index: ReturnType<typeof useApp>['index'], file: string, 
   )
 }
 
+function VaultHtml({
+  html,
+  onClick,
+  onContextMenu,
+}: {
+  html: string
+  onClick: (e: React.MouseEvent) => void
+  onContextMenu: (e: React.MouseEvent) => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const { tree, readFileBlob } = useApp()
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let cancelled = false
+    let revoke = () => {}
+    void hydrateVaultImages(el, tree, readFileBlob).then((cleanup) => {
+      if (cancelled) cleanup()
+      else revoke = cleanup
+    })
+    return () => {
+      cancelled = true
+      revoke()
+    }
+  }, [html, readFileBlob, tree])
+  return (
+    <div
+      ref={ref}
+      dangerouslySetInnerHTML={{ __html: html }}
+      onClick={onClick}
+      onContextMenu={onContextMenu}
+    />
+  )
+}
+
 export function MarkdownWithBases({
   content,
   thisFileId,
@@ -132,9 +168,9 @@ export function MarkdownWithBases({
             resolveHref,
           )
           return (
-            <div
+            <VaultHtml
               key={i}
-              dangerouslySetInnerHTML={{ __html: html }}
+              html={html}
               onClick={(e) => {
                 const link = (e.target as HTMLElement).closest('a.internal-link') as HTMLAnchorElement | null
                 if (!link) return

@@ -1,6 +1,7 @@
 import TurndownService from 'turndown'
 import { parse as parseYaml } from 'yaml'
 import { convertMarkdownTablesToHtml, htmlTableToMarkdown } from './tables'
+import { isImageFileName, isImageUrl } from './media'
 
 export type ParsedNote = {
   frontmatter: Record<string, unknown>
@@ -164,6 +165,9 @@ export function renderMarkdownToHtml(
   // Prefer a permissive wiki/embed matcher that understands `\|` (aliases / image size)
   text = text.replace(/!\[\[([^\]]+)\]\]/g, (_m, inner: string) => {
     const { target } = splitWikiInner(inner)
+    if (isImageFileName(target) || isImageUrl(target)) {
+      return `<img alt="${escapeHtml(target)}" src="${escapeHtml(target)}" data-vault-src="${escapeHtml(target)}" loading="lazy" />`
+    }
     const href = resolveNoteHref(target)
     if (!href) return `<div class="cm-embed missing">Missing embed: ${escapeHtml(target)}</div>`
     return `<div class="cm-embed"><a class="internal-link" href="${href}" data-note="${escapeHtml(target)}">!${escapeHtml(target)}</a></div>`
@@ -205,7 +209,9 @@ export function renderMarkdownToHtml(
     // Images before links; allow data: URLs and query strings
     .replace(/!\[([^\]]*)\]\((<[^>]+>|[^)\s]+)(?:\s+"[^"]*")?\)/g, (_m, alt: string, rawSrc: string) => {
       const src = rawSrc.startsWith('<') && rawSrc.endsWith('>') ? rawSrc.slice(1, -1) : rawSrc
-      return `<img alt="${escapeHtml(alt)}" src="${escapeHtml(src)}" loading="lazy" />`
+      const vault = !/^(https?:|data:|blob:|#)/i.test(src)
+      const attr = vault ? ` data-vault-src="${escapeHtml(src)}"` : ''
+      return `<img alt="${escapeHtml(alt)}" src="${escapeHtml(src)}"${attr} loading="lazy" />`
     })
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
     .replace(/^-{3,}$/gm, '<hr />')
@@ -404,6 +410,28 @@ function createTurndown(): TurndownService {
       const text = ((node as HTMLElement).textContent ?? '').trim()
       return text.startsWith('#') ? text : `#${text}`
     },
+  })
+
+  td.addRule('vaultImage', {
+    filter: (node) =>
+      node.nodeName === 'IMG' && Boolean((node as HTMLElement).getAttribute('data-vault-src')),
+    replacement: (_content, node) => {
+      const el = node as HTMLElement
+      const ref = (el.getAttribute('data-vault-src') || el.getAttribute('alt') || '').trim()
+      const name = ref.split('/').pop() || ref
+      return name ? `![[${name}]]` : ''
+    },
+  })
+
+  td.addRule('skipTransientImage', {
+    filter: (node) => {
+      if (node.nodeName !== 'IMG') return false
+      const el = node as HTMLElement
+      if (el.getAttribute('data-vault-src')) return false
+      const src = el.getAttribute('src') || ''
+      return src.startsWith('blob:') || src.startsWith('data:')
+    },
+    replacement: () => '',
   })
 
   td.addRule('embed', {

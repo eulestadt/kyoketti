@@ -14,6 +14,12 @@ import {
 } from 'lucide-react'
 import { useApp } from '../../hooks/useApp'
 import { htmlToMarkdown, renderMarkdownToHtml, withPreservedFrontmatter } from '../../lib/markdown'
+import {
+  hydrateVaultImages,
+  imageFilesFromDataTransfer,
+  isImageOnlyTransfer,
+  useInsertVaultImages,
+} from '../../lib/editorImages'
 import { handleAltArrowWordNav } from '../../lib/wordNavigation'
 import { resolveNoteRef } from '../../lib/vaultIndex'
 import { subscribeEditor, type EditorCommand, type EditorFormat } from '../../lib/editorBridge'
@@ -254,7 +260,8 @@ function outdentSelection() {
 }
 
 export function WysiwygEditor() {
-  const { editorContent, setEditorContent, openNoteByTitle, openFile, index, activeFileId, titleSelectRequest, noteFollow } = useApp()
+  const { editorContent, setEditorContent, openNoteByTitle, openFile, index, activeFileId, titleSelectRequest, noteFollow, saveActiveFile, tree, readFileBlob } = useApp()
+  const insertVaultImages = useInsertVaultImages()
   const surfaceRef = useRef<HTMLDivElement>(null)
   const lastFileId = useRef<string | null>(null)
   const lastSerialized = useRef(editorContent)
@@ -320,7 +327,17 @@ export function WysiwygEditor() {
     lastFileId.current = activeFileId
     lastSerialized.current = editorContent
     applyingExternal.current = false
-  }, [activeFileId, editorContent, index])
+    let cancelled = false
+    let revoke = () => {}
+    void hydrateVaultImages(el, tree, readFileBlob).then((cleanup) => {
+      if (cancelled) cleanup()
+      else revoke = cleanup
+    })
+    return () => {
+      cancelled = true
+      revoke()
+    }
+  }, [activeFileId, editorContent, index, readFileBlob, tree])
 
   useEffect(() => {
     if (!titleSelectRequest || titleSelectRequest.id !== activeFileId) return
@@ -350,6 +367,84 @@ export function WysiwygEditor() {
     if (next === lastSerialized.current) return
     lastSerialized.current = next
     setEditorContent(next)
+  }
+
+  async function persistInlineImagesAndSave() {
+    const el = surfaceRef.current
+    if (!el || applyingExternal.current || noteFollow) return
+    const pending = [...el.querySelectorAll('img')].filter((img) => {
+      const src = img.getAttribute('src') || ''
+      return (src.startsWith('blob:') || src.startsWith('data:')) && !img.getAttribute('data-vault-src')
+    })
+    if (pending.length) {
+      const files: File[] = []
+      for (const img of pending) {
+        try {
+          const src = img.getAttribute('src') || ''
+          const res = await fetch(src)
+          const blob = await res.blob()
+          const type = blob.type || 'image/png'
+          files.push(new File([blob], img.alt || 'image', { type }))
+        } catch {
+          img.remove()
+        }
+      }
+      const created = await insertVaultImages(files)
+      pending.forEach((img, i) => {
+        const file = created[i]
+        if (!file) {
+          img.remove()
+          return
+        }
+        img.setAttribute('data-vault-src', file.path || file.name)
+        img.alt = file.name
+      })
+    }
+    syncFromDom()
+    await saveActiveFile()
+  }
+
+  async function insertImageFiles(files: File[]) {
+    if (noteFollow || !files.length) return
+    const created = await insertVaultImages(files)
+    if (!created.length) return
+    const html = created
+      .map((file, i) => {
+        const preview = files[i] ? URL.createObjectURL(files[i]) : escapeHtml(file.path || file.name)
+        return `<p><img alt="${escapeHtml(file.name)}" data-vault-src="${escapeHtml(file.path || file.name)}" src="${preview}" /></p>`
+      })
+      .join('')
+    const surface = surfaceRef.current
+    if (surface) {
+      surface.focus()
+      document.execCommand('insertHTML', false, html)
+      ensureEditableTail(surface)
+      void hydrateVaultImages(surface, tree, readFileBlob)
+    }
+    syncFromDom()
+    await saveActiveFile()
+  }
+
+  function handlePaste(e: React.ClipboardEvent<HTMLDivElement>) {
+    if (noteFollow) return
+    if (!isImageOnlyTransfer(e.clipboardData)) return
+    e.preventDefault()
+    void insertImageFiles(imageFilesFromDataTransfer(e.clipboardData))
+  }
+
+  function handleDrop(e: React.DragEvent<HTMLDivElement>) {
+    if (noteFollow) return
+    const files = imageFilesFromDataTransfer(e.dataTransfer)
+    if (!files.length) return
+    e.preventDefault()
+    void insertImageFiles(files)
+  }
+
+  function handleDragOver(e: React.DragEvent<HTMLDivElement>) {
+    if (noteFollow) return
+    if (!imageFilesFromDataTransfer(e.dataTransfer).length) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
   }
 
   function insertTable() {
@@ -741,7 +836,21 @@ export function WysiwygEditor() {
           aria-readonly={noteFollow}
           aria-label="WYSIWYG editor"
           spellCheck={!noteFollow}
-          onInput={syncFromDom}
+          onInput={() => {
+            const el = surfaceRef.current
+            const hasTransient = Boolean(
+              el &&
+                [...el.querySelectorAll('img')].some((img) => {
+                  const src = img.getAttribute('src') || ''
+                  return (src.startsWith('blob:') || src.startsWith('data:')) && !img.getAttribute('data-vault-src')
+                }),
+            )
+            if (hasTransient) void persistInlineImagesAndSave()
+            else syncFromDom()
+          }}
+          onPaste={handlePaste}
+          onDrop={handleDrop}
+          onDragOver={handleDragOver}
           onBlur={syncFromDom}
           onKeyDown={handleKeyDown}
           onClick={(e) => void handleClick(e)}

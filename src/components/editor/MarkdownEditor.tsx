@@ -13,6 +13,12 @@ import { isImageFileName } from '../../lib/media'
 import { useVaultMediaSrc } from '../../hooks/useVaultMedia'
 import { applyCmCommand } from '../../lib/cmCommands'
 import { subscribeEditor } from '../../lib/editorBridge'
+import {
+  imageFilesFromDataTransfer,
+  isImageOnlyTransfer,
+  useInsertVaultImages,
+  wikiImageEmbed,
+} from '../../lib/editorImages'
 import { BaseViewer } from '../bases/BaseViewer'
 import { CanvasViewer } from '../canvas/CanvasViewer'
 import { WysiwygEditor } from './WysiwygEditor'
@@ -38,11 +44,48 @@ function SourceEditor({
   lineNumbers: boolean
   editable?: boolean
 }) {
-  const { activeFileId, titleSelectRequest } = useApp()
+  const { activeFileId, titleSelectRequest, saveActiveFile, noteFollow } = useApp()
+  const insertVaultImages = useInsertVaultImages()
   const viewRef = useRef<EditorView | null>(null)
   const handledTitleSelect = useRef<number | null>(null)
+  const insertImagesRef = useRef<(files: File[], view: EditorView) => void>(() => {})
+  insertImagesRef.current = (files, view) => {
+    if (noteFollow || !editable) return
+    void insertVaultImages(files).then((created) => {
+      if (!created.length) return
+      const snippet = created.map((file) => wikiImageEmbed(file.name)).join('\n\n')
+      view.dispatch(view.state.replaceSelection(snippet.endsWith('\n') ? snippet : `${snippet}\n`))
+      onChange(view.state.doc.toString())
+      void saveActiveFile()
+    })
+  }
   const extensions = useMemo(
-    () => [markdown({ base: markdownLanguage }), EditorView.lineWrapping, editorChrome, search()],
+    () => [
+      markdown({ base: markdownLanguage }),
+      EditorView.lineWrapping,
+      editorChrome,
+      search(),
+      EditorView.domEventHandlers({
+        paste(event, view) {
+          if (!isImageOnlyTransfer(event.clipboardData)) return false
+          event.preventDefault()
+          insertImagesRef.current(imageFilesFromDataTransfer(event.clipboardData), view)
+          return true
+        },
+        drop(event, view) {
+          const files = imageFilesFromDataTransfer(event.dataTransfer)
+          if (!files.length) return false
+          event.preventDefault()
+          insertImagesRef.current(files, view)
+          return true
+        },
+        dragover(event) {
+          if (!imageFilesFromDataTransfer(event.dataTransfer).length) return false
+          event.preventDefault()
+          return true
+        },
+      }),
+    ],
     [],
   )
 

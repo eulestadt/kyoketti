@@ -132,6 +132,13 @@ export type NoteSyncMessage =
       at: number
       fileIds: string[]
     }
+  | {
+      v: 1
+      type: 'refresh'
+      vaultKey: string
+      instanceId: string
+      at: number
+    }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 type Postable = DistributiveOmit<NoteSyncMessage, 'v' | 'vaultKey' | 'instanceId' | 'at'>
@@ -144,6 +151,7 @@ export type NotePresenceHandlers = {
   applyPeer: (fileId: string, content: string, info: { seq: number; saved: boolean }) => void
   onRoleChange: (fileId: string, role: 'write' | 'follow') => void
   saveIfDirty: (fileId: string) => Promise<void>
+  onPeerRefresh?: () => void
 }
 
 export class NoteLockTable {
@@ -320,6 +328,10 @@ export class NotePresence {
     this.post({ type: 'saved', fileId, seq, content })
   }
 
+  broadcastRefresh() {
+    this.post({ type: 'refresh' })
+  }
+
   async claim(fileId: string): Promise<boolean> {
     if (this.writers.has(fileId)) return true
     this.post({ type: 'claim', fileId })
@@ -421,6 +433,9 @@ export class NotePresence {
         return
       case 'claim':
         if (this.writers.has(msg.fileId)) await this.yieldFile(msg.fileId)
+        return
+      case 'refresh':
+        handlers.onPeerRefresh?.()
         return
       case 'yield': {
         const waiters = this.yieldWaiters.get(msg.fileId)

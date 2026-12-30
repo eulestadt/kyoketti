@@ -346,6 +346,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const saveStatusRef = useRef(saveStatus)
   const saveActiveIfDirtyRef = useRef<(fileId: string) => Promise<void>>(async () => {})
   const reconcileOpenNotesRef = useRef<(onlyId?: string) => Promise<void>>(async () => {})
+  const refreshVaultRef = useRef<() => Promise<void>>(async () => {})
 
   useEffect(() => {
     editorContentRef.current = editorContent
@@ -488,6 +489,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       saveIfDirty: async (fileId) => {
         await saveActiveIfDirtyRef.current(fileId)
+      },
+      onPeerRefresh: () => {
+        void refreshVaultRef.current()
       },
     })
     return () => {
@@ -982,6 +986,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [session, vault, demo, local, ensureDriveToken, persistNow, applySnapshot])
 
+  refreshVaultRef.current = () => refreshVault()
+
   const setVault = useCallback(async (next: VaultConfig) => {
     localStorage.setItem(VAULT_KEY, JSON.stringify(next))
     setVaultState(next)
@@ -1367,6 +1373,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!fileId) return
     if (presenceRef.current?.following(fileId)) return
     if (!demoRef.current && !localRef.current && !sessionRef.current) return
+    if (saveTimer.current) {
+      window.clearTimeout(saveTimer.current)
+      saveTimer.current = null
+    }
     setSaveStatus('saving')
     try {
       if (demoRef.current) demoWrite(fileId, content)
@@ -1702,10 +1712,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
           kind: 'image',
         })
         const path = insertTreeFile(id, parentId, fileName, mimeType)
+        presenceRef.current?.broadcastRefresh()
         return { id, name: fileName, path }
       }
       const path = insertTreeFile(file.id, parentId, file.name || fileName, mimeType)
       if (!offlineRef.current) void refreshVault()
+      presenceRef.current?.broadcastRefresh()
       return { id: file.id, name: file.name || fileName, path }
     },
     [ensureDriveToken, insertTreeFile, queueOp, refreshVault],
