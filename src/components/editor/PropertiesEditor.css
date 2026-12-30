@@ -107,13 +107,6 @@
   background: var(--bg-hover);
 }
 
-.properties-editor-empty {
-  margin: 0;
-  padding: 0.15rem 0.2rem 0.1rem;
-  font-size: 0.75rem;
-  color: var(--text-faint);
-}
-
 .workspace.pure-mode .properties-editor {
   display: none;
 }

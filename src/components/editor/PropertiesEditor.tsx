@@ -93,6 +93,8 @@ export function PropertiesEditor({ readOnly = false }: { readOnly?: boolean }) {
     })
   }
 
+  if (keys.length === 0 && drafts.length === 0) return null
+
   return (
     <section className={`properties-editor ${open ? 'open' : ''}`}>
       <header className="properties-editor-header">
@@ -168,9 +170,6 @@ export function PropertiesEditor({ readOnly = false }: { readOnly?: boolean }) {
               </button>
             </div>
           ))}
-          {keys.length === 0 && drafts.length === 0 && (
-            <p className="properties-editor-empty">No properties yet.</p>
-          )}
         </div>
       )}
     </section>
