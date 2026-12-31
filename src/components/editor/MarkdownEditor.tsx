@@ -155,6 +155,7 @@ export function MarkdownEditor() {
     openNoteByTitle,
     index,
     activeFileId,
+    editorEpoch,
     tabs,
     noteFollow,
   } = useApp()
@@ -209,7 +210,7 @@ export function MarkdownEditor() {
   const noteBody =
     viewMode === 'reading' ? (
       <ReadingNote
-        key={activeFileId}
+        key={editorEpoch}
         content={editorContent}
         thisFileId={activeFileId}
         onInternalClick={(title) =>
@@ -217,12 +218,12 @@ export function MarkdownEditor() {
         }
       />
     ) : viewMode === 'wysiwyg' ? (
-      <WysiwygEditor key={activeFileId} />
+      <WysiwygEditor key={editorEpoch} />
     ) : viewMode === 'live' ? (
       <div className="live-split">
         <div className="editor-pane">
           <SourceEditor
-            key={activeFileId}
+            key={editorEpoch}
             value={editorContent}
             onChange={setEditorContent}
             theme={editorTheme}
@@ -243,7 +244,7 @@ export function MarkdownEditor() {
     ) : (
       <div className="editor-pane full">
         <SourceEditor
-          key={activeFileId}
+          key={editorEpoch}
           value={editorContent}
           onChange={setEditorContent}
           theme={editorTheme}

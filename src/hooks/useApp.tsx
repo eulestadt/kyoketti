@@ -194,6 +194,8 @@ type AppState = {
   index: VaultIndex
   loadingVault: boolean
   activeFileId: string | null
+  /** Bumps when the user opens a different note. Id remaps after create/rename do not bump it. */
+  editorEpoch: number
   tabs: OpenTab[]
   editorContent: string
   viewMode: ViewMode
@@ -306,6 +308,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [index, setIndex] = useState<VaultIndex>(() => createEmptyIndex())
   const [loadingVault, setLoadingVault] = useState(false)
   const [activeFileId, setActiveFileId] = useState<string | null>(null)
+  const [editorEpoch, setEditorEpoch] = useState(0)
   const [tabs, setTabs] = useState<OpenTab[]>([])
   const [editorContent, setEditorContentState] = useState('')
   const [viewMode, setViewModeState] = useState<ViewMode>(loadViewMode)
@@ -691,6 +694,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setActiveFileId(to)
     }
     setTabs((prev) => prev.map((tab) => (tab.id === from ? { ...tab, id: to } : tab)))
+    setTitleSelectRequest((prev) => (prev?.id === from ? { ...prev, id: to } : prev))
   }, [])
 
   const ensureDriveToken = useCallback(async (): Promise<string> => {
@@ -1215,6 +1219,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             title: noteTitleFromFileName(hint.name),
           }
         }
+        if (activeFileIdRef.current !== fileId) setEditorEpoch((n) => n + 1)
         setActiveFileId(fileId)
         editorContentRef.current = content
         setEditorContentState(content)
@@ -2659,6 +2664,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       index,
       loadingVault,
       activeFileId,
+      editorEpoch,
       tabs,
       editorContent,
       viewMode,
@@ -2736,6 +2742,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       index,
       loadingVault,
       activeFileId,
+      editorEpoch,
       tabs,
       editorContent,
       viewMode,

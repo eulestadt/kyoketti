@@ -24,7 +24,13 @@ import { handleAltArrowWordNav } from '../../lib/wordNavigation'
 import { resolveNoteRef } from '../../lib/vaultIndex'
 import { subscribeEditor, type EditorCommand, type EditorFormat } from '../../lib/editorBridge'
 import { scrollPreviewHeading, subscribeHeadingJump } from '../../lib/headingJump'
-import { captureEditableRange, restoreEditableRange } from '../../lib/editorSelection'
+import {
+  captureEditableOffset,
+  captureEditableRange,
+  isEditorIdRemap,
+  restoreEditableOffset,
+  restoreEditableRange,
+} from '../../lib/editorSelection'
 import {
   loadWysiwygToolbarVisible,
   toggleWysiwygToolbar,
@@ -256,10 +262,11 @@ function outdentSelection() {
 }
 
 export function WysiwygEditor() {
-  const { editorContent, setEditorContent, openNoteByTitle, openFile, index, activeFileId, titleSelectRequest, noteFollow, saveActiveFile, tree, readFileBlob } = useApp()
+  const { editorContent, setEditorContent, openNoteByTitle, openFile, index, activeFileId, editorEpoch, titleSelectRequest, noteFollow, saveActiveFile, tree, readFileBlob } = useApp()
   const insertVaultImages = useInsertVaultImages()
   const surfaceRef = useRef<HTMLDivElement>(null)
   const lastFileId = useRef<string | null>(null)
+  const lastEpoch = useRef(editorEpoch)
   const lastSerialized = useRef(editorContent)
   const applyingExternal = useRef(false)
   const handledTitleSelect = useRef<number | null>(null)
@@ -317,7 +324,22 @@ export function WysiwygEditor() {
     const fileChanged = lastFileId.current !== activeFileId
     const externalEdit = editorContent !== lastSerialized.current
     if (!fileChanged && !externalEdit) return
+    if (
+      isEditorIdRemap(
+        lastFileId.current,
+        activeFileId,
+        lastEpoch.current,
+        editorEpoch,
+        editorContent,
+        lastSerialized.current,
+      )
+    ) {
+      lastFileId.current = activeFileId
+      return
+    }
 
+    const hadFocus = document.activeElement === el || el.contains(document.activeElement)
+    const savedOffset = hadFocus ? captureEditableOffset(el) : null
     applyingExternal.current = true
     el.innerHTML = renderMarkdownToHtml(editorContent, (title) => {
       const fromPath = activeFileId ? index.notesById.get(activeFileId)?.path : undefined
@@ -326,8 +348,13 @@ export function WysiwygEditor() {
     })
     ensureEditableTail(el)
     lastFileId.current = activeFileId
+    lastEpoch.current = editorEpoch
     lastSerialized.current = editorContent
     applyingExternal.current = false
+    if (hadFocus) {
+      el.focus({ preventScroll: true })
+      restoreEditableOffset(el, savedOffset)
+    }
     let cancelled = false
     let revoke = () => {}
     void hydrateVaultImages(el, tree, readFileBlob).then((cleanup) => {
@@ -338,7 +365,7 @@ export function WysiwygEditor() {
       cancelled = true
       revoke()
     }
-  }, [activeFileId, editorContent, index, readFileBlob, tree])
+  }, [activeFileId, editorEpoch, editorContent, index, readFileBlob, tree])
 
   useEffect(() => {
     if (!titleSelectRequest || titleSelectRequest.id !== activeFileId) return
